@@ -122,11 +122,14 @@ async function localCoach(text,picture,provider=localProvider('text')){
  if(picture)return {text:tx('Use AI Photo Log for structured extraction, review and confirmation.','ใช้ AI Photo Log เพื่อสกัดข้อมูลภาพ ตรวจสอบและยืนยันก่อนบันทึก'),provider:'Rules Engine'};
  let v=checkPreviewText(text);
  if(v.name&&[v.kcal,v.p,v.c,v.f].every(x=>x!==null&&Number.isFinite(x)&&x>=0))return {...localAnswer(text,null),provider:'Rules Engine'};
+ const dish=NutritionKB.matchDish(estimate?estimate[1]:text);
+ if(dish)return {text:tx('Found an offline dish template. Adjust actual quantities before calculating.','พบสูตรอาหารในเครื่อง ปรับปริมาณจริงก่อนคำนวณ'),dishId:dish.id,provider:'Nutrition KB + Rules Engine'};
  if(estimate){
   if(!provider.ready)return {text:tx('Select a local text model, opt in to Gemini, or choose food and grams from the offline nutrition catalog.','เลือก Text Model, ยินยอม Gemini หรือเลือกอาหารและกรัมจากฐานข้อมูลในเครื่อง'),provider:'Rules Engine'};
   const raw=await strictProviderJSON(provider,'text',StrictExtraction.prompt('food',estimate[1],false),null,undefined);
   const result=StrictExtraction.normalize(raw,'food',estimate[1],provider.name,{image:false});
   if(result.ready)return {text:tx('Ingredients extracted. Nutrition calculated by the reference database. Review and confirm before logging.','สกัดส่วนประกอบแล้ว ระบบคำนวณจากฐานข้อมูลอ้างอิง ตรวจสอบและยืนยันก่อนบันทึก'),meal:result.record,provider:provider.name+' + Nutrition KB + Rules Engine'};
+  if(result.dishId)return {text:result.reason,dishId:result.dishId,provider:provider.name+' + Nutrition KB'};
   return {text:result.reason,provider:'Rules Engine'};
  }
  if(route||!provider.ready)return localRuleResponse(route||'other',text);

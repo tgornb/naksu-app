@@ -2,7 +2,7 @@
 // USDA FoodData Central SR Legacy, public domain (CC0). Values per 100 g edible portion.
 // This intentionally small catalog uses preparation-specific entries, not generic Thai dishes.
 const NutritionKB=(()=>{
- const version='usda-sr-legacy-curated-2026-12-v1';
+ const version='naksu-th-food-2026-12-v2';
  const rows=[
  ['171477','Roasted chicken breast','อกไก่อบ','roasted',[165,31,0,3.57]],
  ['168878','Cooked white rice (long grain)','ข้าวสวย (เมล็ดยาว)','cooked',[130,2.69,28.2,.28]],
@@ -26,7 +26,8 @@ const NutritionKB=(()=>{
  ['170457','Raw tomato','มะเขือเทศดิบ','raw',[18,.88,3.89,.2]],
  ['174531','Fish sauce','น้ำปลา','sauce',[35,5.06,3.64,.01]]
  ];
- const entries=Object.freeze(rows.map(([id,name,th,preparation,v])=>Object.freeze({id,name,th,preparation,source:'USDA FoodData Central SR Legacy',url:'https://fdc.nal.usda.gov/food-details/'+id+'/nutrients',per100g:Object.freeze({kcal:v[0],p:v[1],c:v[2],f:v[3]})})));
+ const categories={"171477":"protein","168878":"carb","175168":"protein","169967":"veg","171413":"sauce","171411":"sauce","169704":"carb","171688":"fruit","172475":"protein","173944":"fruit","173709":"protein","173904":"carb","168250":"protein","173424":"protein","171705":"fruit","168409":"veg","171284":"drink","169926":"fruit","171015":"sauce","170457":"veg","174531":"sauce"};
+ const entries=Object.freeze(rows.concat(NAKSUFoodRows).map(([id,name,th,preparation,v,category])=>Object.freeze({id,name,th,preparation,category:category||categories[id],source:'USDA FoodData Central SR Legacy',url:'https://fdc.nal.usda.gov/food-details/'+id+'/nutrients',per100g:Object.freeze({kcal:v[0],p:v[1],c:v[2],f:v[3]})})));
  const lookup=id=>entries.find(x=>x.id===id)||null;
  const round=v=>Math.round((v+Number.EPSILON)*100)/100;
  const validNum=(v,min=0,max=5000)=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
@@ -43,5 +44,19 @@ const NutritionKB=(()=>{
   if(Math.abs(energy-label.kcal)>Math.max(30,Math.max(energy,label.kcal)*.3))return null;
   return {kcal:round(label.kcal*amount),p:round(label.proteinG*amount),c:round(label.carbsG*amount),f:round(label.fatG*amount)};
  }
- return Object.freeze({version,entries,lookup,calculate,sum,label,validNum,round,promptCatalog:()=>entries.map(x=>x.id+' | '+x.name+' | '+x.th+' | '+x.preparation).join('\n')});
+ const recipes=Object.freeze(NAKSURecipes.map(([id,th,name,category,ingredients,aliases,note])=>Object.freeze({id,th,name,category,ingredients:Object.freeze(ingredients.map(([foodId,weightG])=>Object.freeze({foodId,weightG}))),aliases:aliases.split('|').filter(Boolean),note})));
+ const refUrl='https://nutrition2.anamai.moph.go.th/web-upload/6x22caac0452648c8dd1f534819ba2f16c/filecenter/file/doc/2567/Public%20Relation%20Media%202567.pdf';
+ const references=Object.freeze(NAKSUReferences.map(([id,th,name,basis,v])=>Object.freeze({id,th,name,basis,source:'Thailand Department of Health · nutrition signage examples 2567',url:refUrl,perServing:Object.freeze({kcal:v[0],p:v[1],c:v[2],f:v[3]})})));
+ const norm=s=>String(s||'').normalize('NFC').toLowerCase().replace(/\s+/g,' ').trim();
+ const search=(query,list=entries)=>{const q=norm(query);return list.filter(x=>[x.id,x.name,x.th,...(x.aliases||[])].some(a=>norm(a).includes(q)))};
+ const dish=id=>recipes.find(x=>x.id===id)||null;
+ const matchDish=text=>recipes.find(x=>[x.th,x.name,...x.aliases].some(a=>norm(a)===norm(text)))||null;
+ const reference=id=>references.find(x=>x.id===id)||null;
+ function calculateReference(id,count){
+   const x=reference(id);if(!x||!validNum(count,.01,20))return null;
+   return {name:x.th,referenceId:id,referenceBasis:x.basis,referenceAmount:count,portion:count+' × '+x.basis,source:x.source,sourceUrl:x.url,kbVersion:version,estimated:true,...Object.fromEntries(Object.entries(x.perServing).map(([k,v])=>[k,round(v*count)]))};
+ }
+ const promptCatalog=(context='',image=false)=>entries.map(x=>x.id+'|'+(/[ก-๙]/.test(context)||image?x.th:x.name)+'|'+x.preparation).join('\n');
+ const promptRecipes=(context='',image=false)=>recipes.map(x=>x.id+'|'+(/[ก-๙]/.test(context)||image?x.th:x.name)).join('\n');
+ return Object.freeze({version,entries,recipes,references,lookup,calculate,sum,label,validNum,round,search,dish,matchDish,reference,calculateReference,promptCatalog,promptRecipes});
 })();

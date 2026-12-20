@@ -27,3 +27,11 @@
 @media(max-width:500px){.runtime-presets{grid-template-columns:1fr}.runtime-mode .btn{flex:1}.runtime-overview .card-head{align-items:flex-start}.runtime-overview .pill{white-space:normal;max-width:110px;text-align:center}}
 .capture-evidence{display:flex;align-items:flex-start;gap:10px;font-size:13px;line-height:1.5;margin:10px 0}
 .capture-evidence input{margin-top:4px;flex:none;accent-color:#c8102e}
+
+/* Release indicator and safe, explicit PWA update notice */
+.app-version{font-size:11px;font-weight:700;white-space:nowrap;color:var(--muted,#68717f);background:#eef0f4;padding:4px 7px;border-radius:6px}
+#release-status:not([hidden]){position:fixed;z-index:90;left:50%;transform:translateX(-50%);bottom:calc(90px + env(safe-area-inset-bottom));width:min(92vw,520px);background:#161c25;color:#fff;padding:12px 15px;border-radius:12px;box-shadow:0 6px 24px #0004;display:flex;gap:12px;align-items:center;justify-content:space-between;font-size:13px}
+#release-status[hidden]{display:none}
+#catalog-rows .form-grid{position:relative;margin:12px 0;padding:10px 0;border-bottom:1px solid #e5e7eb}
+#catalog-rows .catalog-remove-row{justify-self:start}
+@media(max-width:400px){.app-version{font-size:10px;padding:3px 5px}.topbar-right{gap:5px}}
