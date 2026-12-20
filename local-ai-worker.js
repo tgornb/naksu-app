@@ -47,7 +47,7 @@ async function load(spec,allowDownload,id){
  active=spec.id;
 }
 async function generate(spec,prompt,image,maxTokens){
- const settings={max_new_tokens:Math.min(768,Math.max(8,maxTokens||128)),do_sample:false,repetition_penalty:1.05};
+ const settings={max_new_tokens:Math.min(1200,Math.max(8,maxTokens||128)),do_sample:false,repetition_penalty:1.05};
  if(generator){
   const result=await generator([{role:'system',content:'You are a concise structured-data extraction service. Follow the requested output format.'},{role:'user',content:prompt}],{...settings,tokenizer_encode_kwargs:{enable_thinking:false}});
   const value=result[0]?.generated_text;
