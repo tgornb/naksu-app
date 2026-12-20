@@ -1,9 +1,9 @@
 // Scope cache names and fetch handling to this PWA, not every GitHub Pages project.
 const SCOPE = new URL(self.registration.scope);
 const PREFIX = 'naksu:' + encodeURIComponent(SCOPE.href) + ':';
-const CACHE = PREFIX + 'v5';
+const CACHE = PREFIX + 'v6';
 const FILES = [
-  './', 'index.html', 'style.css', 'app.js', 'intelligence.js', 'photo-log.js', 'local-models.js', 'local-ai.js', 'local-ai-worker.js', 'local-manager.js',
+  './', 'index.html', 'style.css?v=0.3.1', 'app.js?v=0.3.1', 'intelligence.js?v=0.3.1', 'photo-log.js?v=0.3.1', 'local-models.js?v=0.3.1', 'local-ai.js?v=0.3.1', 'local-ai-worker.js', 'local-models.js', 'local-manager.js?v=0.3.1',
   'manifest.webmanifest', 'assets/icon.svg', 'assets/icon-192.png',
   'assets/icon-512.png', 'assets/mascot.png', 'assets/stickers.webp'
 ].map(path => new URL(path, SCOPE).href);
