@@ -1,5 +1,21 @@
 # NAKSU Release Notes
 
+## v0.7.0 — 2026-12-20
+
+### Persistent AI Model Lifecycle Management
+- Model packages are identified by exact repository, immutable revision and canonical quantization, independently of app/runtime version. New packages use stable artifact cache keys; original v0.5/v0.6 packages are adopted in place with no weight copies or automatic deletions.
+- An IndexedDB model registry records derived artifact, cache, compatibility and verification state. Cache Storage remains authoritative, so a missing/unavailable registry does not hide models. Existing health vault and AI preferences remain unchanged.
+- Same-runtime v0.6 Ready models with a valid complete pinned journal and original installation marker retain Ready; older runtime-only packages without a journal are offered local verification, not assumed compatible. A runtime change keeps cached weights and requires a fresh device compatibility check; a different revision/quantization cannot reuse an incompatible marker.
+- Verification records bind artifact + runtime + file inventory. Complete pinned journals and cached length tags are checked; invalid journals, absent files and stale markers are not accepted as Ready. New Verify & activate runs local synthetic vision/text inference before committing the marker. Repair resumes only missing manifest-tagged files; legacy untagged files may need re-verification or targeted replacement.
+- Preserve active and queued download journals across app updates, including old background completion events; automatic activation attempts the next already-consented background job when possible. Explicit update refreshes queue state before checking for active tasks.
+- Existing verified model selections stay active until a different candidate is verified. Restore previous verified text/vision selection from Model Manager; new revisions must be added under distinct reviewed catalog IDs, with original IDs retained. There is no new model revision or runtime in this release; cross-runtime rollback is not automatic.
+- Model Manager displays persistent-storage grant status and a request control. Browser/OS eviction, user deletion, device failure, or moving to another origin/profile may still require a download. No weight file or user record is pushed to GitHub.
+
+### Migration and validation
+- Upgrade in place from v0.6.0 on the same GitHub Pages origin and browser profile; model revisions, quantizations and Transformers.js 4.3.2 remain unchanged. Nutrition catalog remains 128 preparation-specific foods, 46 editable recipes, 11 explicitly labeled example servings.
+- Mocked upgrade tests cover three cached Ready models, zero weight copies, IndexedDB registry, runtime version re-verification, revision and quantization mismatch, damaged markers/journals, missing-file recovery, persistent-storage outcomes, active/queued legacy background jobs, and scope isolation. Worker orchestration tests confirm failed local self-tests cannot commit Ready and missing cache blocks inference. Existing regression suites and release parity checks retained.
+- Real S24 Ultra/Tab S9 multi-GB model downloads, device inference, and offline upgrade require physical-device acceptance; checks are manifest/length and runtime self-test based, not cryptographic full-weight audits. Initial runtime CDN assets may require internet. Legacy unjournaled packages may need a one-time local device verification.
+
 ## v0.6.0 — 2026-12-20
 
 ### Added

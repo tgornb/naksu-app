@@ -1,16 +1,16 @@
 'use strict';
-importScripts('local-models.js','model-download-core.js');
-const VERSION = '0.6.0';
+importScripts('local-models.js','model-download-core.js','model-vault.js');
+const VERSION = '0.7.0';
 const SCOPE = new URL(self.registration.scope);
 const PREFIX = 'naksu:' + encodeURIComponent(SCOPE.href) + ':';
 const CACHE = PREFIX + 'v' + VERSION;
-const JS = ['release','update-manager','nutrition-data','nutrition-recipes','nutrition','safety-engine','strict-extraction','review-nutrition','local-models','model-download-core','model-download','local-ai','local-manager','photo-log','intelligence','app'];
+const JS = ['release','update-manager','nutrition-data','nutrition-recipes','nutrition','safety-engine','strict-extraction','review-nutrition','local-models','model-download-core','model-vault','model-download','local-ai','local-manager','photo-log','intelligence','app'];
 const FILES = [
   './','index.html','style.css?v='+VERSION,...JS.map(x=>x+'.js?v='+VERSION),
-  'version.json','RELEASE_NOTES.md','local-ai-worker.js','local-models.js','model-download-core.js','manifest.webmanifest',
+  'version.json','RELEASE_NOTES.md','local-ai-worker.js','local-ai-worker.js?v='+VERSION,'local-models.js','model-download-core.js','model-vault.js','manifest.webmanifest',
   'assets/icon.svg','assets/icon-192.png','assets/icon-512.png','assets/mascot.png','assets/stickers.webp'
 ].map(path => new URL(path,SCOPE).href);
-const RUNTIME = 'naksu-runtime:' + encodeURIComponent(SCOPE.href) + ':4.3.2';
+const RUNTIME = 'naksu-runtime:' + encodeURIComponent(SCOPE.href) + ':'+NAKSURuntimeVersion;
 const INDEX = new URL('index.html',SCOPE).href;
 const VERSION_URL = new URL('version.json',SCOPE).href;
 self.addEventListener('install', event => event.waitUntil((async()=>{
@@ -28,7 +28,7 @@ self.addEventListener('message',event=>{
 // Commit only files from the pinned journal to the same model cache used by inference.
 async function finishBackground(event){
  const C=NAKSUDownloadCore,id=C.idFromFetch(event.registration.id);if(!id)return;
- const key=NAKSUModelCache(SCOPE.href,id),keys=await caches.keys();if(!keys.includes(key))return;
+ const keys=await caches.keys(),key=await NAKSUModelVault.getKey(SCOPE.href,id,keys);if(!keys.includes(key))return;
  const cache=await caches.open(key),j=await C.read(cache,SCOPE.href,id);if(!j)return;
  await C.write(cache,SCOPE.href,{...j,status:'saving',error:''});
  let error='';
@@ -62,11 +62,13 @@ self.addEventListener('activate', event => event.waitUntil((async()=>{
   const obsolete=keys.filter(k=>k.startsWith(PREFIX)&&k!==CACHE);
   await Promise.all(obsolete.slice(0,-1).map(key=>caches.delete(key)));
   await self.clients.claim();
+  // Continue a consented queue after automatic activation with no open app.
+  if(self.registration.backgroundFetch)try{await NAKSUDownloadCore.lock(SCOPE.href,()=>NAKSUDownloadCore.advanceBackground(SCOPE.href,self.registration))}catch{}
 })()));
 self.addEventListener('fetch',event=>{
   const url=new URL(event.request.url);
   if(event.request.method==='GET'&&url.origin==='https://cdn.jsdelivr.net'&&
-     (url.pathname.startsWith('/npm/@huggingface/transformers@4.3.2')||/^\/npm\/onnxruntime-web@[0-9][^/]*\//.test(url.pathname))){
+     (url.pathname.startsWith('/npm/@huggingface/transformers@'+NAKSURuntimeVersion)||/^\/npm\/onnxruntime-web@[0-9][^/]*\//.test(url.pathname))){
     event.respondWith(caches.open(RUNTIME).then(async cache=>{const cached=await cache.match(event.request);if(cached)return cached;const r=await fetch(event.request);if(r.ok)try{await cache.put(event.request,r.clone())}catch{}return r}));return;
   }
   if(event.request.method!=='GET'||url.origin!==SCOPE.origin||!url.pathname.startsWith(SCOPE.pathname))return;

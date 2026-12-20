@@ -5,26 +5,31 @@ const localAI=(()=>{
  const base=typeof document!=='undefined'&&document.baseURI?new URL('./',document.baseURI).href:'https://naksu.invalid/';
  const prefKey='naksu-runtime:'+base,models=NAKSUModels;
  const defaults={vision:'lfm-vision',text:'lfm-text',mode:'rules'};
- let prefs={...defaults},installed=new Set(),worker=null,active=null,job=null,seq=0,idle=null,listener=()=>{};
- try{const saved=JSON.parse(localStorage.getItem(prefKey)||'{}');if(models[saved.vision]?.vision)prefs.vision=saved.vision;if(models[saved.text]?.text)prefs.text=saved.text;if(['local','rules'].includes(saved.mode))prefs.mode=saved.mode}catch{}
+ let prefs={...defaults},previous={},vault={},storagePersistence='unknown',installed=new Set(),worker=null,active=null,job=null,seq=0,idle=null,listener=()=>{};
+ try{const saved=JSON.parse(localStorage.getItem(prefKey)||'{}');if(models[saved.vision]?.vision)prefs.vision=saved.vision;if(models[saved.text]?.text)prefs.text=saved.text;if(['local','rules'].includes(saved.mode))prefs.mode=saved.mode;for(const kind of ['vision','text'])if(models[saved.previous?.[kind]]?.[kind])previous[kind]=saved.previous[kind]}catch{}
  const emit=()=>listener();
- const save=()=>{try{localStorage.setItem(prefKey,JSON.stringify(prefs))}catch{}emit()};
+ const save=()=>{try{localStorage.setItem(prefKey,JSON.stringify({...prefs,previous}))}catch{}emit()};
  const capability=()=>typeof Worker!=='undefined'&&typeof caches!=='undefined'&&typeof navigator!=='undefined'&&!!navigator.gpu;
  const ready=id=>installed.has(id);
  const select=kind=>prefs[kind];
  const using=kind=>prefs.mode==='local'&&ready(select(kind));
  const setMode=mode=>{if(['rules','local'].includes(mode)){prefs.mode=mode;if(mode==='rules'&&!job)unload();save()}};
- const choose=(kind,id)=>{if((kind==='vision'||kind==='text')&&models[id]?.[kind]){prefs[kind]=id;save()}};
- const preset=name=>{if(name==='lite'){prefs.vision=prefs.text='qwen-lite'}else{prefs.vision='lfm-vision';prefs.text='lfm-text'}prefs.mode='local';save()};
+ function choose(kind,id){if(!['vision','text'].includes(kind)||!models[id]?.[kind])return false;
+  if(prefs[kind]===id)return true;
+  // Keep the existing working selection until a candidate has been verified.
+  if(ready(prefs[kind])&&!ready(id))return false;
+  if(ready(prefs[kind]))previous[kind]=prefs[kind];prefs[kind]=id;save();return true
+ }
+ const canRollback=kind=>!!(previous[kind]&&previous[kind]!==prefs[kind]&&ready(previous[kind]));
+ const rollback=kind=>canRollback(kind)&&choose(kind,previous[kind]);
+ const preset=name=>{const ids=name==='lite'?['qwen-lite','qwen-lite']:['lfm-vision','lfm-text'];const ok1=choose('vision',ids[0]),ok2=choose('text',ids[1]);prefs.mode='local';save();return ok1&&ok2};
  async function refresh(){
   if(typeof caches==='undefined')return;
-  const keys=await caches.keys();
-  const entries=await Promise.all(Object.keys(models).map(async id=>{
-   const key=NAKSUModelCache(base,id);if(!keys.includes(key))return null;
-   const cache=await caches.open(key);const marker=await cache.match(NAKSUModelMarker(base));if(!marker)return null;const journal=await NAKSUDownloadCore.read(cache,base,id);return !journal||!(await NAKSUDownloadCore.missing(cache,journal)).length?id:null;
-  }));
-  installed=new Set(entries.filter(Boolean));emit();
+  const keys=await caches.keys(),rows=await Promise.all(Object.keys(models).map(id=>NAKSUModelVault.inspect(base,id,keys).catch(()=>({id,status:'unknown'}))));
+  vault=Object.fromEntries(rows.map(row=>[row.id,row]));installed=new Set(rows.filter(r=>r.status==='ready').map(r=>r.id));
+  storagePersistence=await NAKSUModelVault.persistence();NAKSUModelVault.record(rows.filter(r=>r.key),base).catch(()=>{});emit();
  }
+ async function retainStorage(){storagePersistence=await NAKSUModelVault.persistence(true);emit();return storagePersistence}
  function unload(){clearTimeout(idle);if(worker)worker.terminate();worker=null;active=null;emit()}
  function cancel(reason='Local AI task cancelled'){
   if(!job){unload();return}
@@ -45,7 +50,7 @@ const localAI=(()=>{
   if(worker&&active!==modelId)unload();
   return new Promise((resolve,reject)=>{
    try{
-    worker??=new Worker(new URL('local-ai-worker.js',base),{type:'module'});
+    worker??=new Worker(new URL('local-ai-worker.js?v='+NAKSU_RELEASE.version,base),{type:'module'});
     const id=++seq,abort=()=>cancel(),timeout=action==='download'?30*60*1000:action==='prepare'?10*60*1000:180000;
     job={id,action,modelId,resolve,reject,signal:opts.signal,abort,timer:setTimeout(()=>cancel('Local AI timed out'),timeout),progress:{stage:'Starting',file:''},files:{}};
     worker.onmessage=({data:m})=>{
@@ -55,7 +60,7 @@ const localAI=(()=>{
       if(m.file&&Number.isFinite(m.loaded)&&Number.isFinite(m.total)&&m.total>0)job.files[m.file]={loaded:m.loaded,total:m.total};
       emit();
      }else if(m.type==='result'){
-      if(job.action==='download'||job.action==='prepare'){installed.add(job.modelId)}
+      if(job.action==='download'||job.action==='prepare'){installed.add(job.modelId);refresh().catch(()=>{})}
       finish(null,m.value);
      }else if(m.type==='error'){finish(Error(m.message||'Local inference error'))}
     };
@@ -65,18 +70,18 @@ const localAI=(()=>{
    }catch(e){if(job)finish(e);else reject(e)}
   });
  }
- async function download(id,mode='background'){if(!models[id])throw Error('Unknown model');if(ready(id))return {mode:'cached'};return NAKSUDownloads.start(id,mode)}
+ async function download(id,mode='background'){if(!models[id])throw Error('Unknown model');if(ready(id)||vault[id]?.status==='verify')return {mode:'cached'};return NAKSUDownloads.start(id,mode)}
  async function prepare(id){if(NAKSUDownloads.isActive(id))throw Error('Wait for download to finish.');return request('prepare',id)}
  // Explicit in-app repair for files which the runtime requires but a verified tree did not expose.
  async function repair(id){if(!navigator.onLine||NAKSUDownloads.isActive(id))throw Error('Connect to Wi-Fi and pause this download.');return request('download',id)}
- async function remove(id){if(!models[id])return;if(job)throw Error('Cancel the active AI task first.');await NAKSUDownloads.remove(id);if(active===id)unload();await caches.delete(NAKSUModelCache(base,id));installed.delete(id);await NAKSUDownloads.refresh();emit()}
- async function reset(){await NAKSUDownloads.beforeReset();cancel();if(typeof caches!=='undefined'){const prefix='naksu-model:'+encodeURIComponent(base)+':';await Promise.all((await caches.keys()).filter(k=>k.startsWith(prefix)).map(k=>caches.delete(k)))}installed.clear();prefs={...defaults};save();await NAKSUDownloads.refresh()}
+ async function remove(id){if(!models[id])return;if(job)throw Error('Cancel the active AI task first.');await NAKSUDownloads.remove(id);if(active===id)unload();for(const key of new Set([NAKSUModelCache(base,id),NAKSULegacyCache(base,id)].filter(Boolean)))await caches.delete(key);installed.delete(id);await NAKSUModelVault.forget(base,id);await refresh();await NAKSUDownloads.refresh();emit()}
+ async function reset(){await NAKSUDownloads.beforeReset();cancel();if(typeof caches!=='undefined'){const prefix='naksu-model:'+encodeURIComponent(base)+':';await Promise.all((await caches.keys()).filter(k=>k.startsWith(prefix)).map(k=>caches.delete(k)))}installed.clear();previous={};prefs={...defaults};await NAKSUModelVault.forget(base);save();await refresh();await NAKSUDownloads.refresh()}
  async function infer(kind,prompt,image,signal,maxTokens=kind==='vision'?680:24){
   if(!using(kind))throw Error('Choose and download a local '+kind+' model first.');
   return request('infer',select(kind),{prompt,image,signal,maxTokens});
  }
  async function test(id,image){return request('infer',id,{prompt:image?'Identify the dominant colour of this image. Reply with one colour word.':'Reply with exactly the word READY.',image,maxTokens:24})}
- return {models,capability,ready,select,using,setMode,choose,preset,refresh,download,prepare,repair,remove,reset,infer,test,cancel,release:()=>{if(!job)unload()},get prefs(){return {...prefs}},get job(){return job?{action:job.action,modelId:job.modelId,progress:job.progress,files:job.files}:null},get active(){return active},onChange:fn=>listener=fn};
+ return {models,capability,ready,select,using,setMode,choose,preset,canRollback,rollback,retainStorage,refresh,get vault(){return vault},get storagePersistence(){return storagePersistence},download,prepare,repair,remove,reset,infer,test,cancel,release:()=>{if(!job)unload()},get prefs(){return {...prefs}},get job(){return job?{action:job.action,modelId:job.modelId,progress:job.progress,files:job.files}:null},get active(){return active},onChange:fn=>listener=fn};
 })();
 function parseLocalJSON(text){
  // Accept exactly one object; never evaluate or execute model output.

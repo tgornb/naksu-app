@@ -16,14 +16,14 @@ const NAKSUDownloads=(()=>{
   }
   return registration
  }
- async function cacheFor(id){return caches.open(NAKSUModelCache(base,id))}
+ async function cacheFor(id){return NAKSUModelVault.open(base,id)}
  const activeStatus=s=>['queued','background','foreground','saving'].includes(s?.status);
  function isActive(id){return !!(running&&(!id||running.id===id)||starting||Object.entries(states).some(([key,s])=>(!id||key===id)&&activeStatus(s)))}
  async function scan(){
   if(typeof caches==='undefined')return;
    const prevSupport=support();await getRegistration();const keys=await caches.keys();let next={};
    for(const id of Object.keys(NAKSUModels)){
-    if(!keys.includes(NAKSUModelCache(base,id)))continue;
+    if(!keys.includes(await NAKSUModelVault.getKey(base,id,keys)))continue;
     let cache=await cacheFor(id),j=await C.read(cache,base,id);if(!j)continue;
     const remaining=await C.missing(cache,j),persisted=j.total-remaining.reduce((a,f)=>a+f.size,0);
     let status=j.status,loaded=persisted,error=j.error||'';
@@ -32,7 +32,7 @@ const NAKSUDownloads=(()=>{
     else if(running?.id===id){status='foreground';loaded=Math.min(j.total,persisted+running.fileLoaded)}
     else if(status==='foreground'&&Date.now()-(j.updatedAt||0)<20000){}
     else if(!remaining.length){status='files_ready';loaded=j.total}
-    else if(['background','foreground','saving'].includes(status)){
+    else if(['background','foreground','saving','files_ready'].includes(status)){
      // Browser may be copying its completed result to Cache Storage; wait briefly rather than race it.
      if((status==='saving'&&Date.now()-(j.updatedAt||0)<300000)||(status==='background'&&Date.now()-(j.updatedAt||0)<15000)){status='saving'}
      else {status='paused';error=error||'Interrupted. Resume from completed files.'}
@@ -63,7 +63,7 @@ const NAKSUDownloads=(()=>{
    const remaining=await C.missing(cache,j);
    if(!remaining.length){await C.write(cache,base,{...j,status:'files_ready',error:''});return {mode:'cached'}}
    await C.write(cache,base,{...j,status:'queued',queueMode:mode,queuedAt:Date.now(),error:''});
-   try{await navigator.storage?.persist?.()}catch{}
+   await NAKSUModelVault.persistence(true);
    // Do not block the UI while the queue executes.
    return {mode:'queued'};
   }finally{starting=false;await refresh().catch(()=>{});emit();pump().catch(()=>{})}

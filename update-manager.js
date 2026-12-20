@@ -12,7 +12,7 @@ const NAKSUUpdates=(()=>{
   else if(message){el.hidden=false;el.replaceChildren();const span=document.createElement('span');span.textContent=message;el.append(span);const close=document.createElement('button');close.className='btn secondary tiny';close.type='button';close.textContent=lang('Dismiss','ปิด');close.onclick=()=>paint();el.append(close)}
   else{el.hidden=true;el.replaceChildren()}
  }
- function apply(){if(busy()){if(typeof toast==='function')toast(lang('Finish your open draft or task before updating.','บันทึกหรือปิดงานที่ค้างอยู่ก่อนอัปเดต'));return}
+ async function apply(){if(typeof NAKSUDownloads!=='undefined')try{await NAKSUDownloads.refresh()}catch{}if(busy()){if(typeof toast==='function')toast(lang('Finish your open draft or task before updating.','บันทึกหรือปิดงานที่ค้างอยู่ก่อนอัปเดต'));return}
   if(changed&&!waiting){location.reload();return}
   if(waiting){activating=true;waiting.postMessage({type:'SKIP_WAITING'});paint(lang('Updating…','กำลังอัปเดต…'))}
  }

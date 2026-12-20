@@ -41,7 +41,7 @@ globalThis.NAKSUDownloadCore=(()=>{
  }
  async function journals(base){
   const keys=await caches.keys(),result=[];
-  for(const id of Object.keys(NAKSUModels))if(keys.includes(NAKSUModelCache(base,id))){const cache=await caches.open(NAKSUModelCache(base,id)),j=await read(cache,base,id);if(j)result.push(j)}
+  for(const id of Object.keys(NAKSUModels)){const key=await NAKSUModelVault.getKey(base,id,keys);if(keys.includes(key)){const cache=await caches.open(key),j=await read(cache,base,id);if(j)result.push(j)}}
   return result;
  }
  const order=(a,b)=>(a.queuedAt||0)-(b.queuedAt||0)||a.id.localeCompare(b.id);
@@ -63,7 +63,7 @@ globalThis.NAKSUDownloadCore=(()=>{
   const rows=await journals(base);
   if(await activeBackground(reg)||rows.some(j=>j.status==='background'&&Date.now()-(j.updatedAt||0)<15000||j.status==='saving'&&Date.now()-(j.updatedAt||0)<300000||j.status==='foreground'&&Date.now()-(j.updatedAt||0)<20000))return null;
   const j=queued(rows)[0];if(!j||j.queueMode!=='background')return null;
-  const cache=await caches.open(NAKSUModelCache(base,j.id));
+  const cache=await NAKSUModelVault.open(base,j.id);
   try{
    const remaining=await missing(cache,j);if(!remaining.length){await write(cache,base,{...j,status:'files_ready',error:''});return {id:j.id,mode:'cached'}}
    const bytes=remaining.reduce((n,f)=>n+f.size,0);await reserve(bytes,'background');
