@@ -3,11 +3,26 @@
 const NAKSUDiagnostics=(()=>{
  const base=new URL('./',document.baseURI).href;
  const key='naksu-diagnostics:'+base;
- let reports={},running=false,controller=null,stage='',runtimeStatus=null;
+ let reports={},running=false,controller=null,stage='',runtimeStatus=null,runtimeSmoke=null;
  try{reports=JSON.parse(localStorage.getItem(key)||'{}')}catch{}
  const refresh=()=>{if(typeof page!=='undefined'&&page==='models')render()};
  async function checkRuntime(){runtimeStatus=await NAKSURuntimeAssets.status(base);refresh();return runtimeStatus}
- async function prepareRuntime(){if(running||localAI.job)throw Error('Local AI is busy');running=true;try{await NAKSURuntimeAssets.ensure(base,{allowNetwork:navigator.onLine!==false,progress:f=>{stage='Runtime: '+f;refresh()}});await checkRuntime()}finally{running=false;stage='';refresh()}}
+ async function prepareRuntime(){if(running||localAI.job)throw Error('Local AI is busy');running=true;controller=new AbortController();try{await NAKSURuntimeAssets.ensure(base,{allowNetwork:navigator.onLine!==false,signal:controller.signal,progress:f=>{stage='Runtime: '+f;refresh()}});await checkRuntime()}finally{running=false;controller=null;stage='';refresh()}}
+ async function smoke(){
+  if(running||localAI.job)throw Error('Local AI is busy');running=true;controller=new AbortController();runtimeSmoke=null;
+  let worker,timer,abort;stage='Import cached runtime / compile WASM';refresh();
+  try{
+   const value=await new Promise((resolve,reject)=>{
+    worker=new Worker(new URL('local-ai-worker.js?v='+NAKSU_RELEASE.version,base),{type:'module'});
+    abort=()=>reject(new DOMException('Cancelled','AbortError'));controller.signal.addEventListener('abort',abort,{once:true});timer=setTimeout(()=>reject(Error('Runtime smoke test timed out')),120000);
+    worker.onmessage=({data:m})=>{if(m.id!==1)return;if(m.type==='result')resolve(m.value);if(m.type==='error')reject(Error(m.message))};
+    worker.onerror=e=>reject(Error(e.message||'Runtime worker failed'));
+    worker.postMessage({id:1,action:'runtime-check'});
+   });
+   runtimeSmoke={status:'PASS',app:NAKSU_RELEASE.version,network:navigator.onLine?'online (cache-only)':'offline',...value};
+  }catch(e){runtimeSmoke={status:controller.signal.aborted?'CANCELLED':'FAIL',app:NAKSU_RELEASE.version,detail:String(e.message).slice(0,200)}}
+  finally{clearTimeout(timer);controller.signal.removeEventListener('abort',abort);worker?.terminate();controller=null;running=false;stage='';refresh()}
+ }
  const imageData=async()=>{let r=await fetch(new URL('assets/diagnostic-banana.jpg',base));if(!r.ok)throw Error('Food photo fixture unavailable');let img=await createImageBitmap(await r.blob());const c=document.createElement('canvas'),scale=Math.min(1,768/Math.max(img.width,img.height));c.width=Math.round(img.width*scale);c.height=Math.round(img.height*scale);c.getContext('2d').drawImage(img,0,0,c.width,c.height);img.close();return c.toDataURL('image/jpeg',.86)};
  function workoutImage(){
   const c=document.createElement('canvas');c.width=640;c.height=400;const ctx=c.getContext('2d');ctx.fillStyle='#ffffff';ctx.fillRect(0,0,640,400);ctx.fillStyle='#101722';ctx.font='bold 38px sans-serif';ctx.fillText('WORKOUT COMPLETED',30,52);ctx.font='bold 36px sans-serif';ctx.fillText('Treadmill run',30,115);ctx.font='36px sans-serif';ctx.fillText('Duration: 30 min',30,195);ctx.fillText('Distance: 4.2 km',30,275);return c.toDataURL('image/jpeg',.92)
@@ -59,6 +74,6 @@ const NAKSUDiagnostics=(()=>{
   }finally{try{localStorage.setItem(key,JSON.stringify(reports))}catch{}running=false;controller=null;stage='';localAI.release();await checkRuntime().catch(()=>{});refresh()}
  }
  function cancel(){controller?.abort();if(controller)localAI.cancel()}
- function reportText(){return JSON.stringify({app:NAKSU_RELEASE.version,runtime:NAKSURuntimeVersion,runtimeStatus,reports},null,2)}
- return {checkRuntime,prepareRuntime,run,cancel,reportText,get running(){return running},get stage(){return stage},get runtimeStatus(){return runtimeStatus},get reports(){return reports}};
+ function reportText(){return JSON.stringify({app:NAKSU_RELEASE.version,runtime:NAKSURuntimeVersion,runtimeStatus,runtimeSmoke,reports},null,2)}
+ return {checkRuntime,prepareRuntime,smoke,run,cancel,reportText,get runtimeSmoke(){return runtimeSmoke},get running(){return running},get stage(){return stage},get runtimeStatus(){return runtimeStatus},get reports(){return reports}};
 })();

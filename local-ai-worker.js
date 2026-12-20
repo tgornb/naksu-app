@@ -1,8 +1,8 @@
 // Runs in a dedicated module worker. No inference requests go to remote APIs.
-import './local-models.js?v=0.8.0';
-import './model-download-core.js?v=0.8.0';
-import './model-vault.js?v=0.8.0';
-import './runtime-assets.js?v=0.8.0';
+import './local-models.js?v=0.8.1';
+import './model-download-core.js?v=0.8.1';
+import './model-vault.js?v=0.8.1';
+import './runtime-assets.js?v=0.8.1';
 const base=new URL('./',self.location.href).href;
 let runtime, active=null, processor=null, model=null, generator=null, busy=false;
 const emit=(type,id,extra={})=>self.postMessage({type,id,...extra});
@@ -85,6 +85,7 @@ self.onmessage=async({data:msg})=>{
  if(busy){emit('error',id,{message:'A local AI task is already running.'});return}
  busy=true;
  try{
+  if(action==='runtime-check'){emit('progress',id,{stage:'Import cached runtime / compile WASM'});emit('result',id,{value:await NAKSURuntimeAssets.smoke(base)});return}
   const spec=NAKSUModels[modelId];if(!spec)throw Error('Unknown local model.');
   if(action==='download'){emit('result',id,{value:await verifyModel(spec,id,true)});return}
   if(action==='prepare'){emit('result',id,{value:await verifyModel(spec,id,false)});return}

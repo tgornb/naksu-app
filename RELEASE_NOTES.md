@@ -1,5 +1,12 @@
 # NAKSU Release Notes
 
+## v0.8.1 — 2026-12-20
+
+- Added an executable, cache-only runtime smoke test in a dedicated worker: import actual pinned Transformers.js and ONNX Runtime factory modules; compile cached WASM with WebAssembly. Works without WebGPU and does not load model weights. Runtime readiness and real model inference are separate results.
+- Runtime pack preparation supports cancellation; already validated files remain cached. Run all E2E tests reports explicit SKIP for incompatible GPU/missing model, rather than hiding diagnostics.
+- Identical model and runtime artifact cache keys across v0.8.0 → v0.8.1; no migration, weight download or user-log schema change. KB remains 128 preparation-specific foods, 46 editable recipes, 11 explicitly labeled source servings.
+- Real-device vision/text inference still requires compatible Android GPU; a runtime smoke PASS does not imply model inference PASS.
+
 ## v0.8.0 — 2026-12-20
 
 ### Local AI offline reliability and acceptance tests

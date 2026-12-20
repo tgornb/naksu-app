@@ -14,25 +14,25 @@ globalThis.NAKSURuntimeAssets=(()=>{
   const c=await caches.open(key(base)),found=await Promise.all(files.map(async f=>{const r=await c.match(f.url);const ok=r?.ok&&r.headers.get('X-NAKSU-SHA256')===f.sha;try{r?.body?.cancel().catch(()=>{})}catch{}return !!ok}));
   return {ready:found.every(Boolean),count:found.filter(Boolean).length,total:files.length};
  }
- async function ensure(base,{allowNetwork=false,progress=()=>{}}={}){
+ async function ensure(base,{allowNetwork=false,progress=()=>{},signal}={}){
   const c=await caches.open(key(base));
   for(const f of files){
-   progress(f.url.split('/').pop());
+   signal?.throwIfAborted();progress(f.url.split('/').pop());
    let r=await c.match(f.url);
    if(r?.ok&&r.headers.get('X-NAKSU-SHA256')===f.sha){try{r.body?.cancel().catch(()=>{})}catch{}continue}
    if(!r?.ok){
     // Reuse exact previously cached runtime assets from older model caches if present.
     for(const id of Object.keys(NAKSUModels)){const k=await NAKSUModelVault.getKey(base,id);if(!(await caches.keys()).includes(k))continue;r=await (await caches.open(k)).match(f.url);if(r?.ok)break}
    }
-   if(!r?.ok){if(!allowNetwork)throw Error('Offline runtime assets missing. Connect to Wi-Fi and prepare offline runtime in Model Manager.');r=await fetch(f.url,{cache:'reload',credentials:'omit'});}
+   if(!r?.ok){if(!allowNetwork)throw Error('Offline runtime assets missing. Connect to Wi-Fi and prepare offline runtime in Model Manager.');r=await fetch(f.url,{cache:'reload',credentials:'omit',signal});}
    if(!r?.ok)throw Error('Runtime asset download failed: HTTP '+r?.status);
    let bytes=await r.arrayBuffer();
    if(bytes.byteLength!==f.size||await digest(bytes)!==f.sha){
     if(!allowNetwork)throw Error('Runtime integrity check failed. Prepare online in Model Manager.');
-    const fresh=await fetch(f.url,{cache:'reload',credentials:'omit'});if(!fresh.ok)throw Error('Runtime repair failed');bytes=await fresh.arrayBuffer();
+    const fresh=await fetch(f.url,{cache:'reload',credentials:'omit',signal});if(!fresh.ok)throw Error('Runtime repair failed');bytes=await fresh.arrayBuffer();
     if(bytes.byteLength!==f.size||await digest(bytes)!==f.sha)throw Error('Runtime integrity check failed: '+f.url.split('/').pop());
    }
-   await c.put(f.url,new Response(bytes,{headers:{'Content-Type':f.type,'X-NAKSU-SHA256':f.sha,'Content-Length':String(f.size)}}));
+   signal?.throwIfAborted();await c.put(f.url,new Response(bytes,{headers:{'Content-Type':f.type,'X-NAKSU-SHA256':f.sha,'Content-Length':String(f.size)}}));
   }
   return c;
  }
@@ -48,6 +48,14 @@ globalThis.NAKSURuntimeAssets=(()=>{
    env.useWasmCache=false;
    return runtime;
   }catch(e){URL.revokeObjectURL(factory);throw e}finally{URL.revokeObjectURL(module)}
+ }
+ async function smoke(base){
+  const runtime=await load(base,{allowNetwork:false});
+  const wasm=runtime.env.backends.onnx.wasm;
+  const factory=await import(wasm.wasmPaths.mjs);
+  if(typeof factory.default!=='function'||runtime.env.version!==NAKSURuntimeVersion)throw Error('Cached executable runtime version or factory is invalid.');
+  await WebAssembly.compile(wasm.wasmBinary);
+  return {version:runtime.env.version,wasmCompiled:true,modulesLoaded:true};
  }
  function configure(env,{base,spec,cache,cacheName,allowDownload=false}){
   const raw=r=>typeof r==='string'?r:r.url;
@@ -77,5 +85,5 @@ globalThis.NAKSURuntimeAssets=(()=>{
    }
   });
  }
- return Object.freeze({files,key,status,ensure,load,configure});
+ return Object.freeze({files,key,status,ensure,load,smoke,configure});
 })();
