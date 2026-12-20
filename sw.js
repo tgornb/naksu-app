@@ -1,14 +1,14 @@
 'use strict';
 importScripts('local-models.js','model-download-core.js','model-vault.js');
-const VERSION = '0.7.0';
+const VERSION = '0.8.0';
 const SCOPE = new URL(self.registration.scope);
 const PREFIX = 'naksu:' + encodeURIComponent(SCOPE.href) + ':';
 const CACHE = PREFIX + 'v' + VERSION;
-const JS = ['release','update-manager','nutrition-data','nutrition-recipes','nutrition','safety-engine','strict-extraction','review-nutrition','local-models','model-download-core','model-vault','model-download','local-ai','local-manager','photo-log','intelligence','app'];
+const JS = ['release','update-manager','nutrition-data','nutrition-recipes','nutrition','safety-engine','strict-extraction','review-nutrition','local-models','model-download-core','model-vault','model-download','runtime-assets','local-ai','local-manager','photo-log','local-diagnostics','intelligence','app'];
 const FILES = [
   './','index.html','style.css?v='+VERSION,...JS.map(x=>x+'.js?v='+VERSION),
   'version.json','RELEASE_NOTES.md','local-ai-worker.js','local-ai-worker.js?v='+VERSION,'local-models.js','model-download-core.js','model-vault.js','manifest.webmanifest',
-  'assets/icon.svg','assets/icon-192.png','assets/icon-512.png','assets/mascot.png','assets/stickers.webp'
+  'assets/diagnostic-banana.jpg','assets/icon.svg','assets/icon-192.png','assets/icon-512.png','assets/mascot.png','assets/stickers.webp'
 ].map(path => new URL(path,SCOPE).href);
 const RUNTIME = 'naksu-runtime:' + encodeURIComponent(SCOPE.href) + ':'+NAKSURuntimeVersion;
 const INDEX = new URL('index.html',SCOPE).href;

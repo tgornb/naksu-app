@@ -1,5 +1,19 @@
 # NAKSU Release Notes
 
+## v0.8.0 — 2026-12-20
+
+### Local AI offline reliability and acceptance tests
+- Fixed real Transformers.js 4.3.2 loader incompatibility: local-only mode now enables local models, disables remote access, and maps strictly pinned artifact paths to the existing vault. The previous false/true flags were rejected by the actual library before inference. No changes to model revisions, quantizations, weights, model-cache keys, or user vault.
+- Explicit offline runtime pack (27.5 MB): pinned Transformers.js, ONNX Runtime factory and WASM with byte length and SHA-256 validation. Cached independently from the application shell; reuse across ordinary updates. Load from local bytes and use a single WASM thread. No CDN/model network fetch during ordinary local inference; missing runtime assets require explicit online preparation (or verify). Browser/OS can still evict storage.
+- Model Manager checks GPU adapter and shader-f16, exposes runtime cache readiness, real device E2E tests, individual results, cancellation and copyable local reports. Food fixture is a real banana photo and explicit 100 g serving; workout fixture is a synthetic completed summary. LFM3 1.7B is text-only; its tests use explicit text observations. LFM3-VL 2B and Qwen3.5 0.8B test image extraction. Each uses Strict JSON → deterministic Nutrition KB or workout validation → isolated IndexedDB round-trip. No personal records or Gemini access in diagnostics.
+- AI Photo Log now offers a text-only alternative for explicit food/workout notes, using the selected text model. Existing safety checks, strict validation and confirmation before saving are retained. Local inference timeout extended to 10 minutes for slower mobile devices; one model/worker at a time.
+- Nutrition catalog prompt now uses English with English/no text context and Thai with Thai notes. KB remains 128 preparation-specific foods, 46 editable recipes, 11 explicitly labeled source servings.
+
+### Validation and remaining acceptance
+- Actual pinned Transformers.js package and all three pinned model configuration/tokenizer/processor assets verified using cache-only integration with no model weights. Previous loader failure reproduced, corrected loader passes. Automated regression covers mocked inference, strict extraction, safety, model cache/queue preservation, IndexedDB persistence and offline shell updates.
+- No real full ONNX model inference PASS is claimed: test browser has no compatible WebGPU adapter/shader-f16. Run E2E on Galaxy S24 Ultra/Tab S9 after preparation and app update with Wi-Fi/mobile data disconnected. Actual inference accuracy, performance and memory feasibility require physical-device acceptance.
+- Fixture attribution: [Banana-Single.jpg](https://commons.wikimedia.org/wiki/File:Banana-Single.jpg), Evan-Amos, Wikimedia Commons, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/); scaled for test input. Workout screenshot authored for this test.
+
 ## v0.7.0 — 2026-12-20
 
 ### Persistent AI Model Lifecycle Management

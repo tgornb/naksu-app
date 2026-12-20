@@ -5,7 +5,7 @@ const NAKSUUpdates=(()=>{
  const versionParts=v=>typeof v==='string'&&/^\d+\.\d+\.\d+$/.test(v)?v.split('.').map(Number):null;
  function newer(a,b){const aa=versionParts(a),bb=versionParts(b);if(!aa||!bb)return false;for(let i=0;i<3;i++){if(aa[i]!==bb[i])return aa[i]>bb[i]}return false}
  const lang=(en,th)=>typeof isTH==='function'&&isTH()?th:en;
- function busy(){return !!(document.getElementById('modal')?.innerHTML||typeof sending!=='undefined'&&sending||typeof attach!=='undefined'&&attach||document.getElementById('message')?.value?.trim()||typeof photoSession!=='undefined'&&photoSession||typeof localAI!=='undefined'&&localAI.job||typeof NAKSUDownloads!=='undefined'&&NAKSUDownloads.isActive())}
+ function busy(){return !!(document.getElementById('modal')?.innerHTML||typeof sending!=='undefined'&&sending||typeof attach!=='undefined'&&attach||document.getElementById('message')?.value?.trim()||typeof photoSession!=='undefined'&&photoSession||typeof localAI!=='undefined'&&localAI.job||typeof NAKSUDownloads!=='undefined'&&NAKSUDownloads.isActive()||typeof NAKSUDiagnostics!=='undefined'&&NAKSUDiagnostics.running)}
  function paint(message=''){
   const el=document.getElementById('release-status');if(!el)return;
   if(waiting||changed){el.hidden=false;el.replaceChildren();const span=document.createElement('span');span.textContent=lang('NAKSU update ready. Save unfinished work before updating.','NAKSU พร้อมอัปเดต บันทึกงานที่ค้างไว้ก่อนอัปเดต');el.append(span);const btn=document.createElement('button');btn.className='btn tiny';btn.type='button';btn.textContent=lang('Update & reload','อัปเดตและโหลดใหม่');btn.onclick=apply;btn.disabled=activating;el.append(btn)}

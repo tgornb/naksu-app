@@ -1,0 +1,64 @@
+'use strict';
+// Device acceptance test. Uses stock fixture images, never athlete data, selection or cloud AI.
+const NAKSUDiagnostics=(()=>{
+ const base=new URL('./',document.baseURI).href;
+ const key='naksu-diagnostics:'+base;
+ let reports={},running=false,controller=null,stage='',runtimeStatus=null;
+ try{reports=JSON.parse(localStorage.getItem(key)||'{}')}catch{}
+ const refresh=()=>{if(typeof page!=='undefined'&&page==='models')render()};
+ async function checkRuntime(){runtimeStatus=await NAKSURuntimeAssets.status(base);refresh();return runtimeStatus}
+ async function prepareRuntime(){if(running||localAI.job)throw Error('Local AI is busy');running=true;try{await NAKSURuntimeAssets.ensure(base,{allowNetwork:navigator.onLine!==false,progress:f=>{stage='Runtime: '+f;refresh()}});await checkRuntime()}finally{running=false;stage='';refresh()}}
+ const imageData=async()=>{let r=await fetch(new URL('assets/diagnostic-banana.jpg',base));if(!r.ok)throw Error('Food photo fixture unavailable');let img=await createImageBitmap(await r.blob());const c=document.createElement('canvas'),scale=Math.min(1,768/Math.max(img.width,img.height));c.width=Math.round(img.width*scale);c.height=Math.round(img.height*scale);c.getContext('2d').drawImage(img,0,0,c.width,c.height);img.close();return c.toDataURL('image/jpeg',.86)};
+ function workoutImage(){
+  const c=document.createElement('canvas');c.width=640;c.height=400;const ctx=c.getContext('2d');ctx.fillStyle='#ffffff';ctx.fillRect(0,0,640,400);ctx.fillStyle='#101722';ctx.font='bold 38px sans-serif';ctx.fillText('WORKOUT COMPLETED',30,52);ctx.font='bold 36px sans-serif';ctx.fillText('Treadmill run',30,115);ctx.font='36px sans-serif';ctx.fillText('Duration: 30 min',30,195);ctx.fillText('Distance: 4.2 km',30,275);return c.toDataURL('image/jpeg',.92)
+ }
+ async function saveFixture(modelId,type,record){
+  const d=await new Promise((resolve,reject)=>{const r=indexedDB.open('naksu_diagnostic_db',1);r.onupgradeneeded=()=>r.result.createObjectStore('fixtures');r.onsuccess=()=>resolve(r.result);r.onerror=r.onblocked=()=>reject(Error('Diagnostic IndexedDB unavailable'))});
+  const k=base+'|'+modelId+'|'+type;
+  try{
+   await new Promise((resolve,reject)=>{const t=d.transaction('fixtures','readwrite');t.objectStore('fixtures').put(record,k);t.oncomplete=resolve;t.onerror=t.onabort=()=>reject(Error('Fixture save failed'))});
+   const got=await new Promise((resolve,reject)=>{const r=d.transaction('fixtures').objectStore('fixtures').get(k);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(Error('Fixture read failed'))});
+   if(JSON.stringify(got)!==JSON.stringify(record))throw Error('IndexedDB round-trip mismatch');
+  }finally{d.close()}
+ }
+ async function run(ids){
+  if(running||localAI.job)throw Error('Local AI is busy');running=true;controller=new AbortController();
+  const offline=navigator.onLine===false,now=new Date().toISOString();
+  try{
+   const gpu=await localAI.checkGpu();
+   for(const id of ids){
+    if(controller.signal.aborted)break;
+    const spec=NAKSUModels[id],report={version:NAKSU_RELEASE.version,revision:spec.revision,network:offline?'offline (browser reported)':'online',at:now,cases:[]};
+    reports[id]=report;localAI.release();
+    if(gpu!=='ready'||!localAI.ready(id)){
+     report.cases.push({type:'readiness',status:'SKIP',detail:gpu!=='ready'?'WebGPU adapter / shader-f16 unavailable':'Model requires verification'});continue;
+    }
+    for(const type of ['food','workout']){
+     if(controller.signal.aborted)break;
+     const start=performance.now();stage=spec.name+' · '+type;refresh();
+     const result={type,input:spec.vision?'image':'text',status:'FAIL'};
+     try{
+      const image=spec.vision?(type==='food'?await imageData():workoutImage()):null;
+      const note=type==='food'?(spec.vision?'Edible portion 100 g, raw, no added oil or sauce.':'Raw banana, 100 g, no oil or sauce.'):(spec.vision?'':'Treadmill run, 30 min, 4.2 km.');
+      const raw=await localAI.inferModel(id,StrictExtraction.prompt(type,note,!!image),image,controller.signal,1200);
+      const normalized=normalizePhotoResult(parseLocalJSON(raw),type,note,spec.name,{image:!!image,readableEvidence:!!image&&type==='workout'});
+      if(!normalized.ready)throw Error(normalized.reason);
+      const rec=normalized.record;
+      if(type==='food'){
+       const expected=NutritionKB.calculate('173944',100);
+       if(rec.items?.length!==1||rec.items[0].foodId!=='173944'||rec.items[0].weightG!==100||!['kcal','p','c','f'].every(k=>rec[k]===expected[k]))throw Error('Food identity, portion or deterministic nutrition did not match the fixture');
+      }else if(rec.minutes!==30||rec.distanceKm!==4.2||rec.kcal!==null||rec.rpe!==null||rec.loadKg!==null||rec.sets!==null||rec.reps!==null)throw Error('Workout metrics were missing, incorrect or invented');
+      await saveFixture(id,type,rec);
+      if(offline&&navigator.onLine!==false)throw Error('Network came online during offline test');
+      result.status='PASS';result.detail=type==='food'?'Banana · 100 g · '+rec.kcal+' kcal · Strict JSON + KB + IndexedDB':'30 min · 4.2 km · no invented metrics · Strict JSON + IndexedDB';
+     }catch(e){result.detail=String(e.message||e).slice(0,200);if(controller.signal.aborted)result.status='CANCELLED'}
+     result.seconds=Math.round((performance.now()-start)/1000);report.cases.push(result);refresh();
+    }
+    localAI.release();
+   }
+  }finally{try{localStorage.setItem(key,JSON.stringify(reports))}catch{}running=false;controller=null;stage='';localAI.release();await checkRuntime().catch(()=>{});refresh()}
+ }
+ function cancel(){controller?.abort();if(controller)localAI.cancel()}
+ function reportText(){return JSON.stringify({app:NAKSU_RELEASE.version,runtime:NAKSURuntimeVersion,runtimeStatus,reports},null,2)}
+ return {checkRuntime,prepareRuntime,run,cancel,reportText,get running(){return running},get stage(){return stage},get runtimeStatus(){return runtimeStatus},get reports(){return reports}};
+})();

@@ -56,7 +56,7 @@ const NutritionKB=(()=>{
    const x=reference(id);if(!x||!validNum(count,.01,20))return null;
    return {name:x.th,referenceId:id,referenceBasis:x.basis,referenceAmount:count,portion:count+' × '+x.basis,source:x.source,sourceUrl:x.url,kbVersion:version,estimated:true,...Object.fromEntries(Object.entries(x.perServing).map(([k,v])=>[k,round(v*count)]))};
  }
- const promptCatalog=(context='',image=false)=>entries.map(x=>x.id+'|'+(/[ก-๙]/.test(context)||image?x.th:x.name)+'|'+x.preparation).join('\n');
- const promptRecipes=(context='',image=false)=>recipes.map(x=>x.id+'|'+(/[ก-๙]/.test(context)||image?x.th:x.name)).join('\n');
+ const promptCatalog=(context='',image=false)=>entries.map(x=>x.id+'|'+(/[ก-๙]/.test(context)?x.th:x.name)+'|'+x.preparation).join('\n');
+ const promptRecipes=(context='',image=false)=>recipes.map(x=>x.id+'|'+(/[ก-๙]/.test(context)?x.th:x.name)).join('\n');
  return Object.freeze({version,entries,recipes,references,lookup,calculate,sum,label,validNum,round,search,dish,matchDish,reference,calculateReference,promptCatalog,promptRecipes});
 })();

@@ -1,7 +1,8 @@
 // Runs in a dedicated module worker. No inference requests go to remote APIs.
-import './local-models.js?v=0.7.0';
-import './model-download-core.js?v=0.7.0';
-import './model-vault.js?v=0.7.0';
+import './local-models.js?v=0.8.0';
+import './model-download-core.js?v=0.8.0';
+import './model-vault.js?v=0.8.0';
+import './runtime-assets.js?v=0.8.0';
 const base=new URL('./',self.location.href).href;
 let runtime, active=null, processor=null, model=null, generator=null, busy=false;
 const emit=(type,id,extra={})=>self.postMessage({type,id,...extra});
@@ -22,30 +23,9 @@ async function load(spec,allowDownload,id,verify=false){
  if(!adapter.features.has('shader-f16'))throw Error('GPU does not support shader-f16 required by these model builds.');
  const cacheName=await NAKSUModelVault.getKey(base,spec.id),cache=await caches.open(cacheName);
  emit('progress',id,{stage:'Runtime',file:'Transformers.js'});
- runtime??=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@'+NAKSURuntimeVersion);
+ runtime??=await NAKSURuntimeAssets.load(base,{allowNetwork:allowDownload||verify&&navigator.onLine!==false,progress:file=>emit('progress',id,{stage:'Offline runtime',file})});
  const {env,pipeline,AutoProcessor,AutoModelForImageTextToText,Qwen3_5ForConditionalGeneration}=runtime;
- env.allowLocalModels=false;
- // Model-specific browser cache, also used by the runtime's WASM cache. Cache API
- // streams responses to disk; weights are not held as a duplicate application Blob.
- env.cacheKey=cacheName;
- env.useBrowserCache=false;
- env.useCustomCache=true;
- let cacheFailure=false;
- env.customCache={
-  match:async request=>{
-   let hit=await cache.match(request);if(hit)return hit;
-   // Some runtime loaders first query a local/relative path; translate only approved
-   // filenames for this exact pinned repository. Never substitute another revision.
-   const raw=typeof request==='string'?request:request.url;
-   let path=null;
-   try{const u=new URL(raw,base);if(u.origin===new URL(base).origin){
-    const prefix='/models/'+spec.repo+'/';if(u.pathname.startsWith(prefix))path=u.pathname.slice(prefix.length);
-    const relative=new URL(spec.repo+'/',base).pathname;if(u.pathname.startsWith(relative))path=u.pathname.slice(relative.length)
-   }}catch{}
-   return path&&NAKSUDownloadCore.allowedPath(spec.id,path)?cache.match(NAKSUDownloadCore.url(spec.id,path)):undefined
-  },
-  put:async(request,response)=>{try{await cache.put(request,response)}catch(e){cacheFailure=true;throw e}}
- };
+ NAKSURuntimeAssets.configure(env,{base,spec,cache,cacheName,allowDownload});
  let opts={revision:spec.revision,device:'webgpu',dtype:spec.dtype,local_files_only:!allowDownload,
   progress_callback:p=>emit('progress',id,{stage:p.status,file:String(p.file||p.name||'').split('/').pop(),loaded:p.loaded,total:p.total,percent:p.progress})};
  if(spec.id==='lfm-text'){
@@ -54,7 +34,6 @@ async function load(spec,allowDownload,id,verify=false){
   processor=await AutoProcessor.from_pretrained(spec.repo,opts);
   model=await (spec.id==='qwen-lite'?Qwen3_5ForConditionalGeneration:AutoModelForImageTextToText).from_pretrained(spec.repo,opts);
  }
- if(cacheFailure)throw Error('Model could not be cached. Free device storage and retry.');
  active=spec.id;
 }
 async function generate(spec,prompt,image,maxTokens){
