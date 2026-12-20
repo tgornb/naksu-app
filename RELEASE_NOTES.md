@@ -1,5 +1,22 @@
 # NAKSU Release Notes
 
+## v0.6.0 — 2026-12-20
+
+### Added
+- Browser-managed Background Fetch for supported Android Chrome/PWA installations. The browser owns long-running public model file transfers, including while the screen is off where Android permits.
+- Persistent sequential FIFO Download Queue for LFM3-VL 2B, LFM3 1.7B and Qwen3.5 0.8B, with Queue all missing models, queue order, pause/remove, and resume. Service worker attempts the next consented background job after the current one finishes or fails; foreground jobs wait until the app returns.
+- Download only pinned model revisions and approved artifact/quantization paths from the Hugging Face file manifest. Stream to the existing model cache and verify exact downloaded file lengths; never accumulate entire model weights in app memory. Preserve completed files on interruption.
+- Separate transfer state (queued, downloading, saving, paused, files ready) from GPU verification; Verify & activate initializes a complete model locally and only then marks it available. Optional explicitly initiated foreground runtime repair.
+- Runtime/service worker protocol handshake prevents background fetch from starting with the old worker. Update and reset paths guard against active model jobs.
+
+### Migration and limitations
+- Existing installed-model cache keys, v0.5.0 nutrition data (128 preparation-specific foods, 46 editable recipes, 11 explicitly labeled source examples), settings and health vault remain intact. No bundled model weights or credentials.
+- Background Fetch is experimental and varies by Android browser/OS, CORS, quota and battery/storage policies. In-app fallback does not promise screen-off execution. Completed files are reusable; incomplete files may need to restart. Browser download staging may need extra disk space. Initial runtime verification may still require internet for pinned runtime assets.
+- Real Android screen-off, multi-GB downloads and device inference remain to be tested on S24 Ultra and Tab S9.
+
+### Validation
+- Regression tests, mocked Background Fetch success/failure/abort, queue dispatch and completed-file preservation, strict pinned artifact filtering, file-length checks, version/asset/release-note parity.
+
 ## v0.5.0 — 2026-12-20
 
 ### Added

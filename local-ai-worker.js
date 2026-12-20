@@ -1,5 +1,6 @@
 // Runs in a dedicated module worker. No inference requests go to remote APIs.
 import './local-models.js';
+import './model-download-core.js';
 const base=new URL('./',self.location.href).href;
 let runtime, active=null, processor=null, model=null, generator=null, busy=false;
 const emit=(type,id,extra={})=>self.postMessage({type,id,...extra});
@@ -8,14 +9,15 @@ async function release(){
  else if(model)await model.dispose();
  generator=model=processor=null;active=null;
 }
-async function load(spec,allowDownload,id){
+async function load(spec,allowDownload,id,verify=false){
  if(active===spec.id)return;
  await release();
  const adapter=await navigator.gpu?.requestAdapter();
  if(!adapter)throw Error('WebGPU unavailable. Use a current Chrome browser or manual logging.');
  if(!adapter.features.has('shader-f16'))throw Error('GPU does not support shader-f16 required by these model builds.');
  const cacheName=NAKSUModelCache(base,spec.id),cache=await caches.open(cacheName),marker=NAKSUModelMarker(base);
- if(!allowDownload&&!(await cache.match(marker)))throw Error('Model not downloaded or cache was cleared.');
+ if(verify){const j=await NAKSUDownloadCore.read(cache,base,spec.id);if(!j||(await NAKSUDownloadCore.missing(cache,j)).length)throw Error('Model files incomplete. Resume the download first.')}
+ if(!allowDownload&&!verify&&!(await cache.match(marker)))throw Error('Model not downloaded or cache was cleared.');
  emit('progress',id,{stage:'Runtime',file:'Transformers.js'});
  runtime??=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2');
  const {env,pipeline,AutoProcessor,AutoModelForImageTextToText,Qwen3_5ForConditionalGeneration}=runtime;
@@ -27,7 +29,18 @@ async function load(spec,allowDownload,id){
  env.useCustomCache=true;
  let cacheFailure=false;
  env.customCache={
-  match:async request=>cache.match(request),
+  match:async request=>{
+   let hit=await cache.match(request);if(hit)return hit;
+   // Some runtime loaders first query a local/relative path; translate only approved
+   // filenames for this exact pinned repository. Never substitute another revision.
+   const raw=typeof request==='string'?request:request.url;
+   let path=null;
+   try{const u=new URL(raw,base);if(u.origin===new URL(base).origin){
+    const prefix='/models/'+spec.repo+'/';if(u.pathname.startsWith(prefix))path=u.pathname.slice(prefix.length);
+    const relative=new URL(spec.repo+'/',base).pathname;if(u.pathname.startsWith(relative))path=u.pathname.slice(relative.length)
+   }}catch{}
+   return path&&NAKSUDownloadCore.allowedPath(spec.id,path)?cache.match(NAKSUDownloadCore.url(spec.id,path)):undefined
+  },
   put:async(request,response)=>{try{await cache.put(request,response)}catch(e){cacheFailure=true;throw e}}
  };
  let opts={revision:spec.revision,device:'webgpu',dtype:spec.dtype,local_files_only:!allowDownload,
@@ -39,7 +52,7 @@ async function load(spec,allowDownload,id){
   model=await (spec.id==='qwen-lite'?Qwen3_5ForConditionalGeneration:AutoModelForImageTextToText).from_pretrained(spec.repo,opts);
  }
  if(cacheFailure)throw Error('Model could not be cached. Free device storage and retry.');
- if(allowDownload){
+ if(allowDownload||verify){
   const keys=await cache.keys();
   if(!keys.length)throw Error('Model weights were not persisted in browser storage.');
   await cache.put(marker,new Response(JSON.stringify({model:spec.id,revision:spec.revision,installedAt:new Date().toISOString()}),{headers:{'Content-Type':'application/json'}}));
@@ -79,6 +92,7 @@ self.onmessage=async({data:msg})=>{
  try{
   const spec=NAKSUModels[modelId];if(!spec)throw Error('Unknown local model.');
   if(action==='download'){await load(spec,true,id);emit('result',id,{value:{installed:true}});return}
+  if(action==='prepare'){await load(spec,false,id,true);emit('result',id,{value:{installed:true}});return}
   if(action!=='infer')throw Error('Unknown runtime action.');
   if(image&&!/^data:image\/jpeg;base64,/.test(image))throw Error('Use a locally compressed JPEG image.');
   if(image&&!spec.vision||!image&&!spec.text)throw Error('Selected model cannot process this input.');

@@ -10,7 +10,7 @@ function localProvider(kind){
  return {mode:'rules',name:'Rules Engine',ready:false};
 }
 function localModelManager(){
- const p=localAI.prefs,job=localAI.job,busy=!!job,supported=localAI.capability();
+ const p=localAI.prefs,job=localAI.job,busy=!!job,supported=localAI.capability(),downloads=NAKSUDownloads.state,downloadBusy=NAKSUDownloads.isActive(),background=NAKSUDownloads.support(),queue=Object.values(downloads).filter(d=>d.status==='queued').sort((a,b)=>a.queuedAt-b.queuedAt||a.id.localeCompare(b.id));
  const control=(label,action,style='secondary',disabled=false)=>'<button class="btn '+style+'" type="button" data-action="local-'+action+'" '+(disabled?'disabled':'')+'>'+esc(label)+'</button>';
  const options=(kind)=>Object.values(localAI.models).filter(m=>m[kind]).map(m=>'<option value="'+m.id+'" '+(p[kind]===m.id?'selected':'')+'>'+esc(m.name)+(localAI.ready(m.id)?' ✓':'')+'</option>').join('');
  const percent=job&&Object.values(job.files).length?Math.min(100,Math.round(Object.values(job.files).reduce((a,x)=>a+x.loaded,0)/Object.values(job.files).reduce((a,x)=>a+x.total,0)*100)):null;
@@ -21,16 +21,22 @@ function localModelManager(){
  '<div class="runtime-presets"><div><b>Balanced · Galaxy S24 Ultra</b><p class="small muted">LFM3-VL 2B + LFM3 1.7B</p>'+control(tx('Select balanced','เลือก Balanced'),'preset:balanced','secondary tiny',busy)+'</div><div><b>Lite · Galaxy Tab S9</b><p class="small muted">Qwen3.5 0.8B · text & vision</p>'+control(tx('Select lite','เลือก Lite'),'preset:lite','secondary tiny',busy)+'</div></div>'+
  '<div class="form-grid"><div class="field"><label for="local-vision">Vision · food / workout photo</label><select id="local-vision" '+(busy?'disabled':'')+'>'+options('vision')+'</select></div><div class="field"><label for="local-text">Text · extraction & routing</label><select id="local-text" '+(busy?'disabled':'')+'>'+options('text')+'</select></div></div>'+
  '<div class="note '+(supported?'good':'warn')+'">'+(supported?tx('WebGPU API available. Download and run a self-test to verify your GPU/driver and actual memory.','พบ WebGPU ให้ดาวน์โหลดและทดสอบบนเครื่องเพื่อยืนยัน GPU/ไดรเวอร์และหน่วยความจำจริง'):tx('This browser does not expose WebGPU. Use up-to-date Chrome for Android; Rules and Manual are always available.','เบราว์เซอร์นี้ยังไม่มี WebGPU ลองอัปเดต Chrome สำหรับ Android หรือใช้ Rules และ Manual ได้เสมอ'))+'</div>'+
+ '<div class="note '+(background?'good':'warn')+'"><b>'+tx('Background download','ดาวน์โหลดเบื้องหลัง')+'</b><p>'+ (background?tx('Available. Downloads are handled by the browser and may continue while the screen is off or the app is closed.','รองรับแล้ว เบราว์เซอร์จัดการดาวน์โหลด สามารถทำงานต่อเมื่อดับหน้าจอหรือปิดแอปได้ตามเงื่อนไขของ Android'):tx('Not available in this browser / service worker yet. In-app download preserves completed files; Android may pause it when the screen is off.','เบราว์เซอร์หรือ Service Worker ยังไม่รองรับ ดาวน์โหลดในแอปจะเก็บไฟล์ที่เสร็จแล้ว แต่ Android อาจพักงานเมื่อดับหน้าจอ'))+'</p>'+tx('After the files are cached, open NAKSU and verify the model once on this device.','เมื่อไฟล์ครบ ให้กลับมาเปิด NAKSU เพื่อตรวจสอบโมเดลบนเครื่องหนึ่งครั้ง')+'</div>'+
  (storageInfo?'<p class="small muted">'+esc(storageInfo)+'</p>':'')+(modelNotice?'<div class="note" role="status">'+esc(modelNotice)+'</div>':'')+
  (localAI.active?'<p class="small muted">In memory: '+esc(localAI.models[localAI.active].name)+' · auto-release after 45s of inactivity '+control('Release memory','release','secondary tiny',busy)+'</p>':'')+'</section>'+
+ '<div class="section-title"><h2>'+tx('Available models','โมเดลที่ดาวน์โหลดได้')+'</h2>'+control(tx('Queue all missing models','เพิ่มโมเดลที่ขาดทั้งหมดในคิว'),'queue-all','secondary tiny',NAKSUDownloads.starting||Object.keys(localAI.models).every(id=>localAI.ready(id)||NAKSUDownloads.isActive(id)||downloads[id]?.status==='files_ready'))+'</div>'+
+ (queue.length?'<section class="card settings-section"><h2>'+tx('Download queue','คิวดาวน์โหลด')+'</h2>'+queue.map((d,i)=>'<div class="settings-row"><div><b>#'+(i+1)+' · '+esc(localAI.models[d.id].name)+'</b><p>'+esc(d.queueMode)+' · '+esc(fmtBytes(d.total-d.persisted))+' '+tx('remaining','เหลือ')+'</p></div>'+control(tx('Remove from queue','นำออกจากคิว'),'pause:'+d.id,'secondary tiny')+'</div>').join('')+'<p class="small muted">'+tx('Downloads run one at a time in queue order. Background jobs continue when supported; in-app jobs wait until you return.','ดาวน์โหลดทีละโมเดลตามคิว งานเบื้องหลังทำงานต่อได้เมื่อรองรับ งานในแอปจะรอจนคุณกลับมา')+'</p></section>':'')+
  '<div class="list-grid runtime-models">'+Object.values(localAI.models).map(m=>{
-  let installed=localAI.ready(m.id),running=job?.modelId===m.id;
-  return '<article class="card model-card"><div class="card-row"><div class="model-logo">'+ic('chip')+'</div><div><h2>'+esc(m.name)+'</h2><p class="small muted">'+esc(m.kind)+'</p></div></div><div class="chip-row"><span class="chip">'+esc(m.size)+'</span><span class="chip">'+esc(m.license)+'</span></div><div class="model-status '+(installed?'model-ready':'')+'">'+(running?tx('Working…','กำลังทำงาน…'):installed?tx('Downloaded · cached','ดาวน์โหลดแล้ว · อยู่ในแคช'):tx('Not downloaded','ยังไม่ได้ดาวน์โหลด'))+'</div>'+
+  let installed=localAI.ready(m.id),running=job?.modelId===m.id,d=downloads[m.id],transferring=['background','foreground','queued','saving'].includes(d?.status),filesReady=d?.status==='files_ready',paused=d?.status==='paused';
+  const status=installed?tx('Ready · verified on device','พร้อมใช้งาน · ตรวจสอบบนเครื่องแล้ว'):running?tx('Checking runtime…','กำลังตรวจสอบ Runtime…'):d?.status==='queued'?tx('Queued #'+(queue.findIndex(x=>x.id===m.id)+1),'รอคิว #'+(queue.findIndex(x=>x.id===m.id)+1)):d?.status==='saving'?tx('Saving downloaded files…','กำลังเก็บไฟล์ที่ดาวน์โหลด…'):d?.status==='background'?tx('Downloading in background','กำลังดาวน์โหลดเบื้องหลัง'):d?.status==='foreground'?tx('Downloading in app','กำลังดาวน์โหลดในแอป'):filesReady?tx('Files ready · verify on device','ไฟล์ครบ · ต้องตรวจสอบบนเครื่อง'):paused?tx('Paused · resume available','หยุดชั่วคราว · ดาวน์โหลดต่อได้'):tx('Not downloaded','ยังไม่ได้ดาวน์โหลด');
+  const progress=d&&d.total>0?Math.min(filesReady?100:99,Math.round(d.loaded/d.total*100)):0;
+  return '<article class="card model-card"><div class="card-row"><div class="model-logo">'+ic('chip')+'</div><div><h2>'+esc(m.name)+'</h2><p class="small muted">'+esc(m.kind)+'</p></div></div><div class="chip-row"><span class="chip">'+esc(m.size)+'</span><span class="chip">'+esc(m.license)+'</span></div><div class="model-status '+(installed?'model-ready':'')+'">'+status+'</div>'+
+  (d&&!installed?'<div class="runtime-progress" role="status"><b>'+progress+'% · '+esc(fmtBytes(d.loaded))+' / '+esc(fmtBytes(d.total))+'</b><p class="small muted">'+d.done+' / '+d.files+' '+tx('files safely cached','ไฟล์เก็บแล้ว')+'</p><progress max="100" value="'+progress+'"></progress>'+(d.error&&paused?'<p class="small muted">'+esc(d.error)+'</p>':'')+'</div>':'')+
   (running?'<div class="runtime-progress" role="status"><b>'+esc(job.progress.stage||'Starting')+'</b> '+esc(job.progress.file||'')+(percent!==null?' · '+percent+'% of reported files':'')+'<progress max="100" '+(percent!==null?'value="'+percent+'"':'')+'></progress></div>':'')+
   (testResults[m.id]?'<div class="note '+(testResults[m.id].ok?'good':'warn')+'">'+esc(testResults[m.id].text)+'</div>':'')+
-  '<div class="card-actions">'+(running?control(tx('Cancel','ยกเลิก'),'cancel','secondary'):installed?control(tx('Self-test','ทดสอบ'),'test:'+m.id,'green',busy||!supported)+control(tx('Delete','ลบ'),'delete:'+m.id,'outline',busy):control(tx('Download','ดาวน์โหลด'),'download:'+m.id,'green',busy||!supported)+control(tx('Clear partial','ลบไฟล์ค้าง'),'delete:'+m.id,'outline tiny',busy))+'</div>'+
+  '<div class="card-actions">'+(running?control(tx('Cancel','ยกเลิก'),'cancel','secondary'):installed?control(tx('Self-test','ทดสอบ'),'test:'+m.id,'green',busy||!supported)+control(tx('Delete','ลบ'),'delete:'+m.id,'outline',busy):transferring?control(d.status==='saving'?tx('Saving…','กำลังเก็บไฟล์…'):d.status==='queued'?tx('Remove from queue','นำออกจากคิว'):tx('Pause','พักดาวน์โหลด'),'pause:'+m.id,'secondary',d.status==='saving'):filesReady?control(tx('Verify & activate','ตรวจสอบและเปิดใช้'),'prepare:'+m.id,'green',busy||!supported)+control(tx('Repair in app','ซ่อมไฟล์ในแอป'),'repair:'+m.id,'secondary tiny',busy||downloadBusy||!supported)+control(tx('Delete files','ลบไฟล์'),'delete:'+m.id,'outline tiny',busy):control(paused?tx('Resume background','ดาวน์โหลดต่อเบื้องหลัง'):tx('Download background','ดาวน์โหลดเบื้องหลัง'),'download:'+m.id,'green',NAKSUDownloads.starting||!background)+control(paused?tx('Resume in app','ดาวน์โหลดต่อในแอป'):tx('Download in app','ดาวน์โหลดในแอป'),'foreground:'+m.id,background?'secondary':'green',NAKSUDownloads.starting)+control(tx('Clear partial','ลบไฟล์ค้าง'),'delete:'+m.id,'outline tiny',downloadBusy||busy))+'</div>'+
   '<a class="small muted" href="https://huggingface.co/'+m.repo+'" target="_blank" rel="noopener noreferrer">Model card & license</a></article>'
- }).join('')+'</div><div class="note">First download needs Wi-Fi and free browser storage. Model weights and runtime are cached on this device; Android may evict cache if storage is low. No model weights or health data are stored in GitHub. Self-test before airplane mode. Local errors never send photos or text to Gemini automatically.</div>'+
+ }).join('')+'</div><div class="note">Use Wi-Fi and sufficient browser storage (background downloads may need temporary extra storage). The browser manages background transfers; Android battery saver, force-stop, storage eviction, or network restrictions may interrupt them. Resume keeps completed files, not guaranteed byte-level progress for an incomplete file. Verify & self-test on-device before airplane mode. No weights or logs are stored on GitHub.</div>'+
  (data.modelMeta.length?section('Legacy imported model files')+'<div class="card"><p class="muted small">Stored files from the previous MVP are not runtime-compatible. Delete them to reclaim space.</p>'+data.modelMeta.map(m=>'<div class="settings-row"><div><b>'+esc(m.name)+'</b><p>'+esc(fmtBytes(m.size))+'</p></div>'+btn('Delete','delete-model:'+esc(m.id),'outline tiny','trash')+'</div>').join('')+'</div>':'');
 }
 async function localRefresh(){
@@ -44,15 +50,32 @@ async function localManagerAction(action,arg){
   if(action==='refresh'){await localRefresh();return}
   if(action==='cancel'){localAI.cancel();return}
   if(action==='release'){localAI.release();return}
-  if(!localAI.models[arg])return;
-  if(action==='download'){
-   const m=localAI.models[arg];
-   confirmModal('Download '+m.name+'?',tx('Download '+m.size+' from Hugging Face using Wi-Fi. Browser and GPU memory must have enough space. Review the linked model license before continuing.','ดาวน์โหลด '+m.size+' จาก Hugging Face ผ่าน Wi-Fi ควรมีพื้นที่และหน่วยความจำเพียงพอ โปรดตรวจสอบใบอนุญาตใน model card ก่อนดำเนินการ'),async()=>{
-    closeModal();modelNotice='';delete testResults[arg];
-    try{await localAI.download(arg);localAI.setMode('local');cloudEnabled=false;apiKey='';modelNotice=m.name+' cached. Run a self-test.'}
-    catch(e){modelNotice=String(e.message).slice(0,240)}
-    await localAI.refresh().catch(()=>{});if(page==='models')render()
+  if(action==='queue-all'){
+   const mode=NAKSUDownloads.support()?'background':'foreground';
+   const ids=Object.keys(localAI.models).filter(id=>!localAI.ready(id)&&!NAKSUDownloads.isActive(id)&&NAKSUDownloads.state[id]?.status!=='files_ready');
+   if(!ids.length)return;
+   confirmModal(tx('Queue '+ids.length+' models?','เพิ่ม '+ids.length+' โมเดลในคิว?'),ids.map(id=>localAI.models[id].name+' ('+localAI.models[id].size+')').join(' → ')+'. '+tx('Sequential downloads use several GB. Review each model license and use Wi-Fi. '+(mode==='background'?'Browser background mode is selected.':'In-app mode may pause when the screen turns off.'),'ใช้พื้นที่หลาย GB ดาวน์โหลดทีละตัว โปรดตรวจสอบใบอนุญาตและใช้ Wi-Fi '+(mode==='background'?'โหมดเบื้องหลัง':'โหมดในแอปอาจหยุดเมื่อดับหน้าจอ')),async()=>{
+    closeModal();let errors=[];for(const id of ids)try{await localAI.download(id,mode)}catch(e){errors.push(localAI.models[id].name+': '+e.message)}
+    modelNotice=errors.length?errors.join(' · ').slice(0,300):tx('Models added to queue in order.','เพิ่มโมเดลตามลำดับแล้ว');if(page==='models')render()
    });return
+  }
+  if(!localAI.models[arg])return;
+  if(action==='pause'){await NAKSUDownloads.pause(arg);return}
+  if(action==='download'||action==='foreground'){
+   const m=localAI.models[arg];
+   const mode=action==='download'?'background':'foreground';
+   confirmModal(tx('Download '+m.name+'?','ดาวน์โหลด '+m.name+'?'),(mode==='background'?tx('Browser-managed background transfer; you may turn off the screen. Android restrictions can still interrupt it. ','ดาวน์โหลดผ่านเบราว์เซอร์ สามารถดับหน้าจอได้ แต่ข้อจำกัด Android อาจหยุดงานชั่วคราว '):tx('In-app download may pause when the screen is off. Completed files are kept. ','ดาวน์โหลดในแอป อาจหยุดเมื่อดับหน้าจอ ไฟล์ที่เสร็จแล้วจะถูกเก็บไว้ '))+tx('Use Wi-Fi and free storage. Review the linked model license before continuing.','แนะนำ Wi-Fi และพื้นที่ว่างเพียงพอ โปรดตรวจสอบใบอนุญาตก่อนดาวน์โหลด'),async()=>{
+    closeModal();modelNotice='';delete testResults[arg];
+    try{const result=await localAI.download(arg,mode);modelNotice=result.mode==='queued'?tx('Added to the download queue. It will start in order.','เพิ่มในคิวดาวน์โหลดแล้ว ระบบจะเริ่มตามลำดับ'):tx('Files cached. Tap Verify & activate to initialize the model.','เก็บไฟล์แล้ว กดตรวจสอบและเปิดใช้เพื่อเริ่มโมเดล')}
+    catch(e){modelNotice=String(e.message).slice(0,240)}
+    await NAKSUDownloads.refresh().catch(()=>{});if(page==='models')render()
+   });return
+  }
+  if(action==='prepare'||action==='repair'){
+   modelNotice='';delete testResults[arg];
+   const work=async()=>{try{if(action==='prepare')await localAI.prepare(arg);else await localAI.repair(arg);localAI.setMode('local');cloudEnabled=false;apiKey='';modelNotice=tx('Model initialized. Run a self-test before offline use.','ตรวจสอบโมเดลแล้ว แนะนำทดสอบก่อนใช้งานออฟไลน์')}catch(e){modelNotice=String(e.message).slice(0,240)}await localAI.refresh().catch(()=>{});if(page==='models')render()};
+   if(action==='repair'){confirmModal(tx('Repair runtime files?','ซ่อมไฟล์โมเดล?'),tx('This may download missing runtime/model files in the foreground. Keep the app open.','อาจดาวน์โหลดไฟล์ที่ขาดในแอป โปรดเปิดแอปไว้'),async()=>{closeModal();await work()});return}
+   await work();return;
   }
   if(action==='delete'){
    confirmModal('Delete '+localAI.models[arg].name+'?',tx('Remove downloaded or partial model weights only. Your training and food logs stay intact.','ลบเฉพาะไฟล์โมเดล ข้อมูลอาหารและการฝึกยังอยู่'),async()=>{try{await localAI.remove(arg);delete testResults[arg];modelNotice='Model cache removed.'}catch(e){modelNotice=e.message}closeModal();render()});return

@@ -21,7 +21,7 @@ const localAI=(()=>{
   const keys=await caches.keys();
   const entries=await Promise.all(Object.keys(models).map(async id=>{
    const key=NAKSUModelCache(base,id);if(!keys.includes(key))return null;
-   const cache=await caches.open(key);return await cache.match(NAKSUModelMarker(base))?id:null;
+   const cache=await caches.open(key);const marker=await cache.match(NAKSUModelMarker(base));if(!marker)return null;const journal=await NAKSUDownloadCore.read(cache,base,id);return !journal||!(await NAKSUDownloadCore.missing(cache,journal)).length?id:null;
   }));
   installed=new Set(entries.filter(Boolean));emit();
  }
@@ -46,7 +46,7 @@ const localAI=(()=>{
   return new Promise((resolve,reject)=>{
    try{
     worker??=new Worker(new URL('local-ai-worker.js',base),{type:'module'});
-    const id=++seq,abort=()=>cancel(),timeout=action==='download'?30*60*1000:180000;
+    const id=++seq,abort=()=>cancel(),timeout=action==='download'?30*60*1000:action==='prepare'?10*60*1000:180000;
     job={id,action,modelId,resolve,reject,signal:opts.signal,abort,timer:setTimeout(()=>cancel('Local AI timed out'),timeout),progress:{stage:'Starting',file:''},files:{}};
     worker.onmessage=({data:m})=>{
      if(!job||m.id!==job.id)return;
@@ -55,7 +55,7 @@ const localAI=(()=>{
       if(m.file&&Number.isFinite(m.loaded)&&Number.isFinite(m.total)&&m.total>0)job.files[m.file]={loaded:m.loaded,total:m.total};
       emit();
      }else if(m.type==='result'){
-      if(job.action==='download'){installed.add(job.modelId)}
+      if(job.action==='download'||job.action==='prepare'){installed.add(job.modelId)}
       finish(null,m.value);
      }else if(m.type==='error'){finish(Error(m.message||'Local inference error'))}
     };
@@ -65,21 +65,18 @@ const localAI=(()=>{
    }catch(e){if(job)finish(e);else reject(e)}
   });
  }
- async function download(id){
-  if(!navigator.onLine)throw Error('Connect to Wi-Fi to download model files.');
-  if(!models[id])throw Error('Unknown model');
-  if(!ready(id)&&navigator.storage?.estimate){const e=await navigator.storage.estimate();if(Number.isFinite(e.quota)&&e.quota-e.usage<models[id].reserve)throw Error('Not enough browser storage. Free space and try again.')}
-  try{await navigator.storage?.persist?.()}catch{}
-  return request('download',id);
- }
- async function remove(id){if(!models[id])return;if(job)throw Error('Cancel the active task first.');if(active===id)unload();await caches.delete(NAKSUModelCache(base,id));installed.delete(id);emit()}
- async function reset(){cancel();if(typeof caches!=='undefined'){const prefix='naksu-model:'+encodeURIComponent(base)+':';await Promise.all((await caches.keys()).filter(k=>k.startsWith(prefix)).map(k=>caches.delete(k)))}installed.clear();prefs={...defaults};save()}
+ async function download(id,mode='background'){if(!models[id])throw Error('Unknown model');if(ready(id))return {mode:'cached'};return NAKSUDownloads.start(id,mode)}
+ async function prepare(id){if(NAKSUDownloads.isActive(id))throw Error('Wait for download to finish.');return request('prepare',id)}
+ // Explicit in-app repair for files which the runtime requires but a verified tree did not expose.
+ async function repair(id){if(!navigator.onLine||NAKSUDownloads.isActive(id))throw Error('Connect to Wi-Fi and pause this download.');return request('download',id)}
+ async function remove(id){if(!models[id])return;if(job)throw Error('Cancel the active AI task first.');await NAKSUDownloads.remove(id);if(active===id)unload();await caches.delete(NAKSUModelCache(base,id));installed.delete(id);await NAKSUDownloads.refresh();emit()}
+ async function reset(){await NAKSUDownloads.beforeReset();cancel();if(typeof caches!=='undefined'){const prefix='naksu-model:'+encodeURIComponent(base)+':';await Promise.all((await caches.keys()).filter(k=>k.startsWith(prefix)).map(k=>caches.delete(k)))}installed.clear();prefs={...defaults};save();await NAKSUDownloads.refresh()}
  async function infer(kind,prompt,image,signal,maxTokens=kind==='vision'?680:24){
   if(!using(kind))throw Error('Choose and download a local '+kind+' model first.');
   return request('infer',select(kind),{prompt,image,signal,maxTokens});
  }
  async function test(id,image){return request('infer',id,{prompt:image?'Identify the dominant colour of this image. Reply with one colour word.':'Reply with exactly the word READY.',image,maxTokens:24})}
- return {models,capability,ready,select,using,setMode,choose,preset,refresh,download,remove,reset,infer,test,cancel,release:()=>{if(!job)unload()},get prefs(){return {...prefs}},get job(){return job?{action:job.action,modelId:job.modelId,progress:job.progress,files:job.files}:null},get active(){return active},onChange:fn=>listener=fn};
+ return {models,capability,ready,select,using,setMode,choose,preset,refresh,download,prepare,repair,remove,reset,infer,test,cancel,release:()=>{if(!job)unload()},get prefs(){return {...prefs}},get job(){return job?{action:job.action,modelId:job.modelId,progress:job.progress,files:job.files}:null},get active(){return active},onChange:fn=>listener=fn};
 })();
 function parseLocalJSON(text){
  // Accept exactly one object; never evaluate or execute model output.
