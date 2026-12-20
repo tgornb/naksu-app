@@ -1,0 +1,93 @@
+// Runs in a dedicated module worker. No inference requests go to remote APIs.
+import './local-models.js';
+const base=new URL('./',self.location.href).href;
+let runtime, active=null, processor=null, model=null, generator=null, busy=false;
+const emit=(type,id,extra={})=>self.postMessage({type,id,...extra});
+async function release(){
+ if(generator)await generator.dispose();
+ else if(model)await model.dispose();
+ generator=model=processor=null;active=null;
+}
+async function load(spec,allowDownload,id){
+ if(active===spec.id)return;
+ await release();
+ const adapter=await navigator.gpu?.requestAdapter();
+ if(!adapter)throw Error('WebGPU unavailable. Use a current Chrome browser or manual logging.');
+ if(!adapter.features.has('shader-f16'))throw Error('GPU does not support shader-f16 required by these model builds.');
+ const cacheName=NAKSUModelCache(base,spec.id),cache=await caches.open(cacheName),marker=NAKSUModelMarker(base);
+ if(!allowDownload&&!(await cache.match(marker)))throw Error('Model not downloaded or cache was cleared.');
+ emit('progress',id,{stage:'Runtime',file:'Transformers.js'});
+ runtime??=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2');
+ const {env,pipeline,AutoProcessor,AutoModelForImageTextToText,Qwen3_5ForConditionalGeneration}=runtime;
+ env.allowLocalModels=false;
+ // Model-specific browser cache, also used by the runtime's WASM cache. Cache API
+ // streams responses to disk; weights are not held as a duplicate application Blob.
+ env.cacheKey=cacheName;
+ env.useBrowserCache=false;
+ env.useCustomCache=true;
+ let cacheFailure=false;
+ env.customCache={
+  match:async request=>cache.match(request),
+  put:async(request,response)=>{try{await cache.put(request,response)}catch(e){cacheFailure=true;throw e}}
+ };
+ let opts={revision:spec.revision,device:'webgpu',dtype:spec.dtype,local_files_only:!allowDownload,
+  progress_callback:p=>emit('progress',id,{stage:p.status,file:String(p.file||p.name||'').split('/').pop(),loaded:p.loaded,total:p.total,percent:p.progress})};
+ if(spec.id==='lfm-text'){
+  generator=await pipeline('text-generation',spec.repo,opts);
+ }else{
+  processor=await AutoProcessor.from_pretrained(spec.repo,opts);
+  model=await (spec.id==='qwen-lite'?Qwen3_5ForConditionalGeneration:AutoModelForImageTextToText).from_pretrained(spec.repo,opts);
+ }
+ if(cacheFailure)throw Error('Model could not be cached. Free device storage and retry.');
+ if(allowDownload){
+  const keys=await cache.keys();
+  if(!keys.length)throw Error('Model weights were not persisted in browser storage.');
+  await cache.put(marker,new Response(JSON.stringify({model:spec.id,revision:spec.revision,installedAt:new Date().toISOString()}),{headers:{'Content-Type':'application/json'}}));
+ }
+ active=spec.id;
+}
+async function generate(spec,prompt,image,maxTokens){
+ const settings={max_new_tokens:Math.min(768,Math.max(8,maxTokens||128)),do_sample:false,repetition_penalty:1.05};
+ if(generator){
+  const result=await generator([{role:'system',content:'You are a concise structured-data extraction service. Follow the requested output format.'},{role:'user',content:prompt}],{...settings,tokenizer_encode_kwargs:{enable_thinking:false}});
+  const value=result[0]?.generated_text;
+  return typeof value==='string'?value:value?.at(-1)?.content;
+ }
+ const content=image?[{type:'image'},{type:'text',text:prompt}]:[{type:'text',text:prompt}];
+ const text=processor.apply_chat_template([{role:'user',content}],{add_generation_prompt:true,enable_thinking:false});
+ let inputs;
+ if(spec.id==='lfm-vision'){
+  if(!image)throw Error('Select an image for the vision model.');
+  const img=await runtime.load_image(image);
+  inputs=await processor(img,text,{add_special_tokens:false});
+ }else{
+  // Qwen's processor supports both text-only and image-text inputs.
+  let img=image?await runtime.RawImage.read(image):null;
+  if(img&&Math.max(img.width,img.height)>768){const scale=768/Math.max(img.width,img.height);img=await img.resize(Math.max(1,Math.round(img.width*scale)),Math.max(1,Math.round(img.height*scale)))}
+  inputs=await processor(text,img??undefined);
+ }
+ try{
+  const output=await model.generate({...inputs,...settings});
+  try{return processor.batch_decode(output.slice(null,[inputs.input_ids.dims.at(-1),null]),{skip_special_tokens:true})[0]}
+  finally{output.dispose?.()}
+ }finally{for(const tensor of Object.values(inputs))tensor?.dispose?.()}
+}
+self.onmessage=async({data:msg})=>{
+ const {id,action,modelId,prompt,image,maxTokens}=msg||{};
+ if(busy){emit('error',id,{message:'A local AI task is already running.'});return}
+ busy=true;
+ try{
+  const spec=NAKSUModels[modelId];if(!spec)throw Error('Unknown local model.');
+  if(action==='download'){await load(spec,true,id);emit('result',id,{value:{installed:true}});return}
+  if(action!=='infer')throw Error('Unknown runtime action.');
+  if(image&&!/^data:image\/jpeg;base64,/.test(image))throw Error('Use a locally compressed JPEG image.');
+  if(image&&!spec.vision||!image&&!spec.text)throw Error('Selected model cannot process this input.');
+  if(typeof prompt!=='string'||!prompt||prompt.length>12000)throw Error('Invalid or oversized prompt.');
+  await load(spec,false,id);
+  emit('progress',id,{stage:'Inference',file:spec.name});
+  let value=await generate(spec,prompt,image,maxTokens);
+  if(typeof value!=='string'||!value.trim())throw Error('Model returned no output.');
+  emit('result',id,{value:value.slice(0,24000)});
+ }catch(e){emit('error',id,{message:String(e?.message||e).slice(0,240)});try{await release()}catch{}}
+ finally{busy=false}
+};

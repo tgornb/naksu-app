@@ -1,12 +1,13 @@
 // Scope cache names and fetch handling to this PWA, not every GitHub Pages project.
 const SCOPE = new URL(self.registration.scope);
 const PREFIX = 'naksu:' + encodeURIComponent(SCOPE.href) + ':';
-const CACHE = PREFIX + 'v4';
+const CACHE = PREFIX + 'v5';
 const FILES = [
-  './', 'index.html', 'style.css', 'app.js', 'intelligence.js', 'photo-log.js',
+  './', 'index.html', 'style.css', 'app.js', 'intelligence.js', 'photo-log.js', 'local-models.js', 'local-ai.js', 'local-ai-worker.js', 'local-manager.js',
   'manifest.webmanifest', 'assets/icon.svg', 'assets/icon-192.png',
   'assets/icon-512.png', 'assets/mascot.png', 'assets/stickers.webp'
 ].map(path => new URL(path, SCOPE).href);
+const RUNTIME = 'naksu-runtime:' + encodeURIComponent(SCOPE.href) + ':4.3.2';
 const INDEX = new URL('index.html', SCOPE).href;
 self.addEventListener('install', event => event.waitUntil(
   caches.open(CACHE).then(cache => cache.addAll(FILES)).then(() => self.skipWaiting())
@@ -18,6 +19,17 @@ self.addEventListener('activate', event => event.waitUntil(
 ));
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
+  // Cache only public, pinned library resources, never API calls or attached photos.
+  if(event.request.method === 'GET' && url.origin === 'https://cdn.jsdelivr.net' &&
+     (url.pathname.startsWith('/npm/@huggingface/transformers@4.3.2') ||
+      /^\/npm\/onnxruntime-web@[0-9][^/]*\//.test(url.pathname))) {
+    event.respondWith(caches.open(RUNTIME).then(async cache=>{
+      const cached=await cache.match(event.request);if(cached)return cached;
+      const response=await fetch(event.request);
+      if(response.ok)try{await cache.put(event.request,response.clone())}catch{}
+      return response;
+    }));return;
+  }
   if (event.request.method !== 'GET' || url.origin !== SCOPE.origin ||
       !url.pathname.startsWith(SCOPE.pathname)) return;
   event.respondWith(caches.open(CACHE).then(async cache => {
