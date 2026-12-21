@@ -1,9 +1,9 @@
 // Runs in a dedicated module worker. No inference requests go to remote APIs.
-import './local-models.js?v=0.9.2';
-import './model-download-core.js?v=0.9.2';
-import './model-vault.js?v=0.9.2';
-import './runtime-assets.js?v=0.9.2';
-import './chat-context.js?v=0.9.2';
+import './local-models.js?v=0.9.3';
+import './model-download-core.js?v=0.9.3';
+import './model-vault.js?v=0.9.3';
+import './runtime-assets.js?v=0.9.3';
+import './chat-context.js?v=0.9.3';
 const base=new URL('./',self.location.href).href;
 let runtime, active=null, processor=null, model=null, generator=null, busy=false;
 const emit=(type,id,extra={})=>self.postMessage({type,id,...extra});
@@ -37,7 +37,7 @@ async function load(spec,allowDownload,id,verify=false){
  }
  active=spec.id;
 }
-async function generate(spec,prompt,image,maxTokens){
+async function generate(spec,prompt,image,maxTokens,{probe=false,retry=false}={}){
  let contextBudget=null;
  if(typeof NAKSUChatContext!=='undefined'&&NAKSUChatContext.isChat(prompt)){
   const tokenizer=generator?.tokenizer||processor?.tokenizer;
@@ -52,11 +52,12 @@ async function generate(spec,prompt,image,maxTokens){
   const fit=NAKSUChatContext.fit(prompt,count,Math.min(1200,Math.max(8,maxTokens||128)));
   prompt=fit.prompt;contextBudget=fit.budget;
  }
- const settings={max_new_tokens:Math.min(1200,Math.max(8,maxTokens||128)),do_sample:false,repetition_penalty:1.05};
+ const settings={max_new_tokens:Math.min(1200,Math.max(8,maxTokens||128)),do_sample:probe&&!retry,repetition_penalty:probe?1.1:1.05,...(probe&&!retry?{temperature:0.1,top_k:50}:{})};
  if(generator){
-  const result=await generator([{role:'system',content:'You are a concise structured-data extraction service. Follow the requested output format.'},{role:'user',content:prompt}],{...settings,tokenizer_encode_kwargs:{enable_thinking:false}});
+  const result=await generator([{role:'system',content:probe?'You are a helpful assistant. Answer the question briefly.':'You are a concise structured-data extraction service. Follow the requested output format.'},{role:'user',content:prompt}],{...settings,return_full_text:false,tokenizer_encode_kwargs:{enable_thinking:false}});
   const value=result[0]?.generated_text;
-  return typeof value==='string'?value:value?.at(-1)?.content;
+  // Only consume the generated assistant turn, never the original user prompt.
+  return typeof value==='string'?value:Array.isArray(value)&&value.at(-1)?.role==='assistant'?value.at(-1).content:'';
  }
  const content=image?[{type:'image'},{type:'text',text:prompt}]:[{type:'text',text:prompt}];
  const text=processor.apply_chat_template([{role:'user',content}],{add_generation_prompt:true,enable_thinking:false});
@@ -74,27 +75,68 @@ async function generate(spec,prompt,image,maxTokens){
  try{
   if(contextBudget&&inputs.input_ids.dims.at(-1)+settings.max_new_tokens>contextBudget)throw Error('Image exceeds current context budget. Select a larger budget or smaller image.');
   const output=await model.generate({...inputs,...settings});
-  try{return processor.batch_decode(output.slice(null,[inputs.input_ids.dims.at(-1),null]),{skip_special_tokens:true})[0]}
-  finally{output.dispose?.()}
+  let generated;
+  try{generated=output.slice(null,[inputs.input_ids.dims.at(-1),null]);return processor.batch_decode(generated,{skip_special_tokens:true})[0]}
+  finally{if(generated!==output)generated?.dispose?.();output.dispose?.()}
  }finally{for(const tensor of Object.values(inputs))tensor?.dispose?.()}
 }
+// For verification only, use synthetic fixtures and never retain real prompts or images.
+const probePreview=value=>String(value??'').replace(/[\u0000-\u001f\u007f]/g,' ').slice(0,240);
+function probeAnswer(value,expected){
+ const answer=String(value??'').trim().replace(/^<think>[\s\S]*?<\/think>\s*/i,'').replace(/[*_`"'“”]/g,'').trim();
+ // Require the expected answer, not a substring such as "not red", an echoed question,
+ // or an unfinished reasoning trace. Common short complete sentences are accepted.
+ if(expected==='paris')return /^(?:(?:the capital of france is|the answer is|answer:)\s*)?paris(?:, france)?[.!]?$/i.test(answer);
+ if(expected==='5')return /^(?:(?:2\s*\+\s*3\s*=|the answer is|answer:)\s*)?(?:5|five)[.!]?$/i.test(answer);
+ return new RegExp('^(?:(?:the (?:dominant |main )?(?:colou?r|image|picture) (?:is|appears)|it is|answer:)\\s*)?(?:solid |bright |pure )?'+expected+'(?: colou?r)?[.!]?$','i').test(answer);
+}
+async function colorFixture(color){
+ const canvas=new OffscreenCanvas(224,224),ctx=canvas.getContext('2d');if(!ctx)throw Error('Image fixture canvas unavailable');
+ ctx.fillStyle=color;ctx.fillRect(0,0,224,224);
+ const blob=await canvas.convertToBlob({type:'image/jpeg',quality:.85});
+ return 'data:image/jpeg;base64,'+btoa(String.fromCharCode(...new Uint8Array(await blob.arrayBuffer())));
+}
 async function verifyModel(spec,id,allowDownload){
- await load(spec,allowDownload,id,true);
- emit('progress',id,{stage:'Device self-test',file:spec.name});
- if(spec.vision){
-  const canvas=new OffscreenCanvas(224,224),ctx=canvas.getContext('2d');ctx.fillStyle='#ff0000';ctx.fillRect(0,0,224,224);
-  const blob=await canvas.convertToBlob({type:'image/jpeg',quality:.85});
-  const data='data:image/jpeg;base64,'+btoa(String.fromCharCode(...new Uint8Array(await blob.arrayBuffer())));
-  const result=await generate(spec,'Identify the dominant colour of this image. Reply with one colour word.',data,24);
-  if(!/\bred\b/i.test(result||''))throw Error('Vision self-test did not pass; model was not activated.');
+ const report={modelId:spec.id,revision:spec.revision,runtime:NAKSURuntimeVersion,status:'FAIL',phase:'load',cases:[],at:new Date().toISOString()};
+ function update(phase){report.phase=phase;emit('verification',id,{report});emit('progress',id,{stage:'Verification: '+phase,file:spec.name})}
+ async function probe(kind){
+  const tests=kind==='text'?[
+   {prompt:'What is the capital of France? Answer with the city name only.',expected:'paris'},
+   {prompt:'What is 2 + 3? Answer with only the number.',expected:'5'}
+  ]:[
+   {prompt:'What is the main color of this image? Answer with one color name.',expected:'red',color:'#ff0000'},
+   {prompt:'Name the solid color shown in the image.',expected:'blue',color:'#0000ff'}
+  ];
+  for(const [i,test] of tests.entries()){
+   const entry={kind,attempt:i+1,expected:test.expected,status:'FAIL'},start=Date.now();
+   update(kind+'-probe-'+(i+1));
+   try{
+    const image=test.color?await colorFixture(test.color):null;
+    const result=await generate(spec,test.prompt,image,128,{probe:true,retry:i===1});
+    entry.output=probePreview(result);entry.code=typeof result!=='string'||!result.trim()?'EMPTY_OUTPUT':probeAnswer(result,test.expected)?'OK':'UNEXPECTED_OUTPUT';
+    entry.status=entry.code==='OK'?'PASS':'FAIL';
+   }catch(e){entry.code='INFERENCE_ERROR';entry.detail=probePreview(e?.message||e)}
+   entry.seconds=Math.round((Date.now()-start)/1000);report.cases.push(entry);emit('verification',id,{report});
+   if(entry.status==='PASS')return;
+   // Retry a wrong/empty answer once. Technical failures are reported without
+   // spinning up another GPU allocation on a possibly exhausted device.
+   if(entry.code==='INFERENCE_ERROR')break;
+  }
+  throw Error(kind+' self-test failed: '+report.cases.at(-1).code);
  }
- if(spec.text){
-  const result=await generate(spec,'Reply with exactly the word READY.',null,24);
-  if(!/\bready\b/i.test(result||''))throw Error('Text self-test did not pass; model was not activated.');
+ try{
+  update('load');await load(spec,allowDownload,id,true);
+  report.load='PASS';update('loaded');
+  if(spec.vision)await probe('vision');
+  if(spec.text)await probe('text');
+  update('cache-commit');const cache=await NAKSUModelVault.open(base,spec.id);
+  await NAKSUModelVault.markVerified(cache,base,spec.id);
+  report.status='PASS';report.phase='ready';emit('verification',id,{report});
+  return {installed:true,verification:report};
+ }catch(e){
+  report.detail=probePreview(e?.message||e);report.code=report.phase==='load'?'MODEL_LOAD_FAILED':report.phase==='cache-commit'?'CACHE_COMMIT_FAILED':report.cases.at(-1)?.code||'VERIFICATION_FAILED';
+  emit('verification',id,{report});throw Error(report.code+' · '+report.detail);
  }
- const cache=await NAKSUModelVault.open(base,spec.id);
- await NAKSUModelVault.markVerified(cache,base,spec.id);
- return {installed:true};
 }
 self.onmessage=async({data:msg})=>{
  const {id,action,modelId,prompt,image,maxTokens}=msg||{};

@@ -1,5 +1,10 @@
 # NAKSU Release Notes
 
+## v0.9.3 — 2026-12-21
+
+- Model verification: use model-card-style short sampling settings with a larger 128-token allowance; decode generated assistant output only. Verify on independent synthetic text or color fixtures, retry an empty/wrong answer once, retain activation gate on failure. Separate model load, inference and cache commit; persistent per-model diagnostic output is synthetic only. Technical failures, cancellation and timeout are reported.
+- E2E first verifies complete but unactivated model packages; failed verification is FAIL instead of SKIP. Missing files and unsupported devices remain SKIP with specific reasons; no automatic download. Chat indicates Rules fallback if no ready local model. Model artifact/revision/cache identity, Local Vault and 7-day retention unchanged. Real on-device generation remains an acceptance requirement.
+
 ## v0.9.2 — 2026-12-21
 
 - Synchronize the complete tested Local AI routing/validation bundle with production: local-ai, local-manager, strict-extraction, photo-log and local-diagnostics. The earlier deployed bundle lacked deviceProfile/inferRouted; startup now reports inconsistent AI assets, and memory defaults do not require the device-profile helper.

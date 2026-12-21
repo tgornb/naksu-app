@@ -40,13 +40,23 @@ const NAKSUDiagnostics=(()=>{
   if(running||localAI.job)throw Error('Local AI is busy');running=true;controller=new AbortController();
   const offline=navigator.onLine===false,now=new Date().toISOString();
   try{
-   const gpu=await localAI.checkGpu();
+   const gpu=await localAI.checkGpu();await localAI.refresh();
    for(const id of ids){
     if(controller.signal.aborted)break;
     const spec=NAKSUModels[id],report={version:NAKSU_RELEASE.version,revision:spec.revision,network:offline?'offline (browser reported)':'online',at:now,cases:[]};
     reports[id]=report;localAI.release();
-    if(gpu!=='ready'||!localAI.ready(id)){
-     report.cases.push({type:'readiness',status:'SKIP',detail:gpu!=='ready'?'WebGPU adapter / shader-f16 unavailable':'Model requires verification'});continue;
+    if(gpu!=='ready'){report.cases.push({type:'readiness',status:'SKIP',detail:'WebGPU adapter / shader-f16 unavailable'});continue}
+    if(!localAI.ready(id)){
+     if(localAI.vault[id]?.status!=='verify'||NAKSUDownloads.isActive(id)){
+      report.cases.push({type:'readiness',status:'SKIP',detail:NAKSUDownloads.isActive(id)?'Download still active':localAI.vault[id]?.status==='repair'?'Cached package needs repair':'Model files not available'});continue;
+     }
+     stage=spec.name+' · verify';refresh();
+     const start=performance.now();
+     try{
+      await localAI.prepare(id,{signal:controller.signal});await localAI.refresh();
+      if(!localAI.ready(id))throw Error('Verification marker not found after self-test');
+      report.cases.push({type:'verification',status:'PASS',detail:'Cached model loaded, generated correct synthetic answer and activated',seconds:Math.round((performance.now()-start)/1000)});
+     }catch(e){report.cases.push({type:'verification',status:controller.signal.aborted?'CANCELLED':'FAIL',detail:String(e.message||e).slice(0,240),seconds:Math.round((performance.now()-start)/1000)});refresh();continue}
     }
     for(const type of ['food','workout']){
      if(controller.signal.aborted)break;
@@ -91,6 +101,6 @@ const NAKSUDiagnostics=(()=>{
   }finally{try{localStorage.setItem(key,JSON.stringify(reports))}catch{}running=false;controller=null;stage='';localAI.release();await checkRuntime().catch(()=>{});refresh()}
  }
  function cancel(){controller?.abort();if(controller)localAI.cancel()}
- function reportText(){return JSON.stringify({app:NAKSU_RELEASE.version,runtime:NAKSURuntimeVersion,runtimeStatus,runtimeSmoke,routing:localAI.prefs.routing,deviceProfile:localAI.deviceProfile(),lastRoute:localAI.lastRoute,reports},null,2)}
+ function reportText(){return JSON.stringify({app:NAKSU_RELEASE.version,runtime:NAKSURuntimeVersion,runtimeStatus,runtimeSmoke,routing:localAI.prefs.routing,deviceProfile:localAI.deviceProfile(),lastRoute:localAI.lastRoute,verification:localAI.verification,reports},null,2)}
  return {checkRuntime,prepareRuntime,smoke,run,cancel,reportText,get runtimeSmoke(){return runtimeSmoke},get running(){return running},get stage(){return stage},get runtimeStatus(){return runtimeStatus},get reports(){return reports}};
 })();

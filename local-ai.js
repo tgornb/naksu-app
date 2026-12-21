@@ -7,6 +7,20 @@ const localAI=(()=>{
  const defaults={vision:'lfm-vision',text:'lfm-text',mode:'rules',routing:'auto'};
  let routeJob=null,lastRoute=null,penalties={},deviceState='unchecked',prefs={...defaults},previous={},vault={},storagePersistence='unknown',installed=new Set(),worker=null,active=null,job=null,seq=0,idle=null,listener=()=>{};
  try{const saved=JSON.parse(localStorage.getItem(prefKey)||'{}');if(models[saved.vision]?.vision)prefs.vision=saved.vision;if(models[saved.text]?.text)prefs.text=saved.text;if(['local','rules'].includes(saved.mode))prefs.mode=saved.mode;if(['auto','manual'].includes(saved.routing))prefs.routing=saved.routing;for(const kind of ['vision','text'])if(models[saved.previous?.[kind]]?.[kind])previous[kind]=saved.previous[kind]}catch{}
+ let verification={};
+ const verifyKey='naksu-verification:'+base;
+ try{verification=JSON.parse(localStorage.getItem(verifyKey)||'{}')||{}}catch{}
+ function recordVerification(modelId,report){
+  verification[modelId]={...report,app:NAKSU_RELEASE.version};
+  try{localStorage.setItem(verifyKey,JSON.stringify(verification))}catch{}
+ }
+ const verifying=action=>action==='prepare'||action==='download';
+ function failureReport(current,error){
+  if(!verifying(current.action))return;
+  const prev=verification[current.modelId];
+  const report={...(prev||{}),modelId:current.modelId,status:error.name==='AbortError'?'CANCELLED':'FAIL',phase:prev?.phase||'load',code:error.name==='AbortError'?'CANCELLED':error.name==='TimeoutError'?'TIMEOUT':prev?.code||'WORKER_ERROR',detail:String(error.message||error).slice(0,240)};
+  recordVerification(current.modelId,report);
+ }
  const emit=()=>listener();
  const save=()=>{try{localStorage.setItem(prefKey,JSON.stringify({...prefs,previous}))}catch{}emit()};
  const capability=()=>typeof Worker!=='undefined'&&typeof caches!=='undefined'&&typeof navigator!=='undefined'&&!!navigator.gpu&&deviceState!=='unsupported';
@@ -50,7 +64,7 @@ const localAI=(()=>{
  function unload(){clearTimeout(idle);if(worker)worker.terminate();worker=null;active=null;emit()}
  function cancelWorker(reason='Local AI task cancelled'){
   if(!job){unload();return}
-  const current=job;job=null;clearTimeout(current.timer);current.signal?.removeEventListener('abort',current.abort);unload();current.reject(new DOMException(reason,'AbortError'));emit()
+  const current=job;job=null;clearTimeout(current.timer);current.signal?.removeEventListener('abort',current.abort);const error=new DOMException(reason,'AbortError');failureReport(current,error);unload();current.reject(error);emit()
  }
  function cancel(reason='Local AI task cancelled'){
   if(routeJob&&!routeJob.controller.signal.aborted)routeJob.controller.abort();
@@ -58,7 +72,7 @@ const localAI=(()=>{
  }
  function finish(error,value){
   if(!job)return;const current=job;job=null;clearTimeout(current.timer);current.signal?.removeEventListener('abort',current.abort);
-  if(error){unload();current.reject(error)}else{active=current.modelId;current.resolve(value);idle=setTimeout(()=>{if(!job)unload()},45000)}
+  if(error){failureReport(current,error);unload();current.reject(error)}else{active=current.modelId;current.resolve(value);idle=setTimeout(()=>{if(!job)unload()},45000)}
   emit()
  }
  function request(action,modelId,opts={}){
@@ -74,14 +88,17 @@ const localAI=(()=>{
     worker??=new Worker(new URL('local-ai-worker.js?v='+NAKSU_RELEASE.version,base),{type:'module'});
     const currentWorker=worker,id=++seq,abort=()=>cancelWorker(),timeout=action==='download'?30*60*1000:action==='prepare'?10*60*1000:opts.timeoutMs??600000;
     job={id,action,modelId,resolve,reject,signal:opts.signal,abort,timer:setTimeout(()=>{if(job?.id===id){const e=Error('Local AI timed out');e.name='TimeoutError';finish(e)}},timeout),progress:{stage:'Starting',file:''},files:{}};
+    if(verifying(action))recordVerification(modelId,{modelId,revision:models[modelId].revision,runtime:NAKSURuntimeVersion,status:'RUNNING',phase:'load',cases:[],at:new Date().toISOString()});
     worker.onmessage=({data:m})=>{
      if(worker!==currentWorker||!job||m.id!==job.id)return;
-     if(m.type==='progress'){
+     if(m.type==='verification'&&verifying(job.action)&&m.report?.modelId===job.modelId){
+      recordVerification(job.modelId,{...m.report,status:m.report.status==='PASS'?'PASS':m.report.code?'FAIL':'RUNNING'});emit();
+     }else if(m.type==='progress'){
       job.progress={stage:m.stage,file:m.file,percent:m.percent};
       if(m.file&&Number.isFinite(m.loaded)&&Number.isFinite(m.total)&&m.total>0)job.files[m.file]={loaded:m.loaded,total:m.total};
       emit();
      }else if(m.type==='result'){
-      if(job.action==='download'||job.action==='prepare'){installed.add(job.modelId);refresh().catch(()=>{})}
+      if(verifying(job.action)){if(m.value?.verification)recordVerification(job.modelId,m.value.verification);installed.add(job.modelId);refresh().catch(()=>{})}
       finish(null,m.value);
      }else if(m.type==='error'){finish(Error(m.message||'Local inference error'))}
     };
@@ -92,11 +109,11 @@ const localAI=(()=>{
   });
  }
  async function download(id,mode='background'){if(!models[id])throw Error('Unknown model');if(ready(id)||vault[id]?.status==='verify')return {mode:'cached'};return NAKSUDownloads.start(id,mode)}
- async function prepare(id){if(NAKSUDownloads.isActive(id))throw Error('Wait for download to finish.');return request('prepare',id)}
+ async function prepare(id,{signal}={}){if(NAKSUDownloads.isActive(id))throw Error('Wait for download to finish.');return request('prepare',id,{signal})}
  // Explicit in-app repair for files which the runtime requires but a verified tree did not expose.
  async function repair(id){if(!navigator.onLine||NAKSUDownloads.isActive(id))throw Error('Connect to Wi-Fi and pause this download.');return request('download',id)}
- async function remove(id){if(!models[id])return;if(job||routeJob)throw Error('Cancel the active AI task first.');await NAKSUDownloads.remove(id);if(active===id)unload();for(const key of new Set([NAKSUModelCache(base,id),NAKSULegacyCache(base,id)].filter(Boolean)))await caches.delete(key);installed.delete(id);await NAKSUModelVault.forget(base,id);await refresh();await NAKSUDownloads.refresh();emit()}
- async function reset(){await NAKSUDownloads.beforeReset();cancel();if(typeof caches!=='undefined'){const prefix='naksu-model:'+encodeURIComponent(base)+':';await Promise.all((await caches.keys()).filter(k=>k.startsWith(prefix)).map(k=>caches.delete(k)))}installed.clear();previous={};prefs={...defaults};penalties={};lastRoute=null;await NAKSUModelVault.forget(base);save();await refresh();await NAKSUDownloads.refresh()}
+ async function remove(id){if(!models[id])return;if(job||routeJob)throw Error('Cancel the active AI task first.');await NAKSUDownloads.remove(id);if(active===id)unload();for(const key of new Set([NAKSUModelCache(base,id),NAKSULegacyCache(base,id)].filter(Boolean)))await caches.delete(key);installed.delete(id);delete verification[id];try{localStorage.setItem(verifyKey,JSON.stringify(verification))}catch{}await NAKSUModelVault.forget(base,id);await refresh();await NAKSUDownloads.refresh();emit()}
+ async function reset(){await NAKSUDownloads.beforeReset();cancel();if(typeof caches!=='undefined'){const prefix='naksu-model:'+encodeURIComponent(base)+':';await Promise.all((await caches.keys()).filter(k=>k.startsWith(prefix)).map(k=>caches.delete(k)))}installed.clear();verification={};try{localStorage.removeItem(verifyKey)}catch{}previous={};prefs={...defaults};penalties={};lastRoute=null;await NAKSUModelVault.forget(base);save();await refresh();await NAKSUDownloads.refresh()}
  // A route owns the scheduler across both attempts. Technical timeout is retryable;
  // user cancellation is terminal. Validation occurs before selecting a successful model.
  async function inferRouted(kind,prompt,image,signal,maxTokens=kind==='vision'?680:24,assess){
@@ -141,7 +158,7 @@ const localAI=(()=>{
  async function infer(kind,prompt,image,signal,maxTokens=kind==='vision'?680:24){return (await inferRouted(kind,prompt,image,signal,maxTokens)).value}
  async function inferModel(id,prompt,image,signal,maxTokens=680){return request('infer',id,{prompt,image,signal,maxTokens})}
  async function test(id,image){return request('infer',id,{prompt:image?'Identify the dominant colour of this image. Reply with one colour word.':'Reply with exactly the word READY.',image,maxTokens:24})}
- return {models,capability,checkGpu,get deviceState(){return deviceState},inferModel,inferRouted,deviceProfile,candidates,setRouting,get lastRoute(){return lastRoute},get routingJob(){return routeJob?{kind:routeJob.kind,modelId:routeJob.modelId,stage:routeJob.stage,order:routeJob.order.slice(),attempts:routeJob.attempts.slice()}:null},ready,select,using,setMode,choose,preset,canRollback,rollback,retainStorage,refresh,get vault(){return vault},get storagePersistence(){return storagePersistence},download,prepare,repair,remove,reset,infer,test,cancel,release:()=>{if(!job&&!routeJob)unload()},get prefs(){return {...prefs}},get job(){return job?{action:job.action,modelId:job.modelId,progress:job.progress,files:job.files}:routeJob?{action:'infer',modelId:routeJob.modelId,progress:{stage:routeJob.stage,file:''},files:{}}:null},get active(){return active},onChange:fn=>listener=fn};
+ return {models,get verification(){return verification},capability,checkGpu,get deviceState(){return deviceState},inferModel,inferRouted,deviceProfile,candidates,setRouting,get lastRoute(){return lastRoute},get routingJob(){return routeJob?{kind:routeJob.kind,modelId:routeJob.modelId,stage:routeJob.stage,order:routeJob.order.slice(),attempts:routeJob.attempts.slice()}:null},ready,select,using,setMode,choose,preset,canRollback,rollback,retainStorage,refresh,get vault(){return vault},get storagePersistence(){return storagePersistence},download,prepare,repair,remove,reset,infer,test,cancel,release:()=>{if(!job&&!routeJob)unload()},get prefs(){return {...prefs}},get job(){return job?{action:job.action,modelId:job.modelId,progress:job.progress,files:job.files}:routeJob?{action:'infer',modelId:routeJob.modelId,progress:{stage:routeJob.stage,file:''},files:{}}:null},get active(){return active},onChange:fn=>listener=fn};
 })();
 function parseLocalJSON(text){
  // Accept exactly one object; never evaluate or execute model output.
