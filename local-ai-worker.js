@@ -1,9 +1,9 @@
 // Runs in a dedicated module worker. No inference requests go to remote APIs.
-import './local-models.js?v=0.9.3';
-import './model-download-core.js?v=0.9.3';
-import './model-vault.js?v=0.9.3';
-import './runtime-assets.js?v=0.9.3';
-import './chat-context.js?v=0.9.3';
+import './local-models.js?v=0.9.4';
+import './model-download-core.js?v=0.9.4';
+import './model-vault.js?v=0.9.4';
+import './runtime-assets.js?v=0.9.4';
+import './chat-context.js?v=0.9.4';
 const base=new URL('./',self.location.href).href;
 let runtime, active=null, processor=null, model=null, generator=null, busy=false;
 const emit=(type,id,extra={})=>self.postMessage({type,id,...extra});
@@ -26,8 +26,13 @@ async function load(spec,allowDownload,id,verify=false){
  emit('progress',id,{stage:'Runtime',file:'Transformers.js'});
  runtime??=await NAKSURuntimeAssets.load(base,{allowNetwork:allowDownload||verify&&navigator.onLine!==false,progress:file=>emit('progress',id,{stage:'Offline runtime',file})});
  const {env,pipeline,AutoProcessor,AutoModelForImageTextToText,Qwen3_5ForConditionalGeneration}=runtime;
+ // Use the pinned ONNX Runtime WebGPU provider's explicit FP32 accumulation
+ // option for LFM quantized MatMul. We still use the same FP16 weight artifact.
+ // Verification is mandatory because shader-f16 alone is not a correctness test.
+ const lfm=spec.id.startsWith('lfm-');
+ const session_options=lfm?{executionProviders:[{name:'webgpu',enableMatmulFp32Accumulation:true}],enableGraphCapture:false,extra:{'optimization.disable_specified_optimizers':'ConstantFolding'}}:undefined;
  NAKSURuntimeAssets.configure(env,{base,spec,cache,cacheName,allowDownload});
- let opts={revision:spec.revision,device:'webgpu',dtype:spec.dtype,local_files_only:!allowDownload,
+ let opts={revision:spec.revision,device:'webgpu',dtype:spec.dtype,local_files_only:!allowDownload,...(session_options?{session_options}:{}),
   progress_callback:p=>emit('progress',id,{stage:p.status,file:String(p.file||p.name||'').split('/').pop(),loaded:p.loaded,total:p.total,percent:p.progress})};
  if(spec.id==='lfm-text'){
   generator=await pipeline('text-generation',spec.repo,opts);
@@ -97,7 +102,7 @@ async function colorFixture(color){
  return 'data:image/jpeg;base64,'+btoa(String.fromCharCode(...new Uint8Array(await blob.arrayBuffer())));
 }
 async function verifyModel(spec,id,allowDownload){
- const report={modelId:spec.id,revision:spec.revision,runtime:NAKSURuntimeVersion,status:'FAIL',phase:'load',cases:[],at:new Date().toISOString()};
+ const report={modelId:spec.id,revision:spec.revision,runtime:NAKSURuntimeVersion,status:'FAIL',phase:'load',profile:spec.id.startsWith('lfm-')?'webgpu-fp32-accum-v1':'webgpu-default',cases:[],at:new Date().toISOString()};
  function update(phase){report.phase=phase;emit('verification',id,{report});emit('progress',id,{stage:'Verification: '+phase,file:spec.name})}
  async function probe(kind){
   const tests=kind==='text'?[

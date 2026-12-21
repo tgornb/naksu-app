@@ -58,9 +58,9 @@ globalThis.NAKSURuntimeAssets=(()=>{
   return {version:runtime.env.version,wasmCompiled:true,modulesLoaded:true};
  }
  function configure(env,{base,spec,cache,cacheName,allowDownload=false}){
-  const raw=r=>typeof r==='string'?r:r.url;
+  const raw=r=>typeof r==='string'?r:r?.url||r?.href;
   function path(request){
-   const u=raw(request);let p=NAKSUModelVault.urlPath(spec.id,u);if(p)return p;
+   const u=raw(request);if(typeof u!=='string')return null;let p=NAKSUModelVault.urlPath(spec.id,u);if(p)return p;
    try{const parsed=new URL(u,base);if(parsed.origin!==new URL(base).origin)return null;
     for(const prefix of ['/models/'+spec.repo+'/',new URL(spec.repo+'/',base).pathname])if(parsed.pathname.startsWith(prefix)){
      p=parsed.pathname.slice(prefix.length);if(NAKSUDownloadCore.allowedPath(spec.id,p))return p;
@@ -78,8 +78,10 @@ globalThis.NAKSURuntimeAssets=(()=>{
    fetch:async(request,opts)=>{
     const url=raw(request);
     if(/^data:image\/jpeg;base64,/.test(url))return fetch(request,opts);
-    const p=NAKSUModelVault.urlPath(spec.id,url);
-    if(p){const hit=await cache.match(NAKSUDownloadCore.url(spec.id,p));if(hit)return hit;if(allowDownload)return fetch(request,{...opts,credentials:'omit'});}
+    // Transformers.js can request either a virtual local path or the fully pinned
+    // Hub URL. Resolve both through the same canonical artifact cache.
+    const p=path(request);
+    if(p){const canonical=NAKSUDownloadCore.url(spec.id,p),hit=await cache.match(canonical);if(hit?.ok)return hit;if(allowDownload)return fetch(canonical,{...opts,credentials:'omit'});}
     // Transformers.js probes /models before determining the local-only cache miss.
     return new Response(null,{status:404});
    }

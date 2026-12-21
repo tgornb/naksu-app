@@ -3,7 +3,8 @@
 // IndexedDB is a derived registry, not a condition for using a valid local package.
 globalThis.NAKSUModelVault=(()=>{
  const C=()=>NAKSUDownloadCore;
- const markerKey=(base,id,runtime=NAKSURuntimeVersion)=>new URL('local-models.js?verifiedArtifact='+encodeURIComponent(NAKSUArtifact(NAKSUModels[id]))+'&runtime='+runtime,base).href;
+ const policy=id=>id.startsWith('lfm-')?'webgpu-fp32-accum-v1':'';
+ const markerKey=(base,id,runtime=NAKSURuntimeVersion)=>new URL('local-models.js?verifiedArtifact='+encodeURIComponent(NAKSUArtifact(NAKSUModels[id]))+'&runtime='+runtime+(policy(id)?'&policy='+policy(id):''),base).href;
  async function getKey(base,id,keys){
   if(!Object.hasOwn(NAKSUModels,id))throw Error('Unknown model');keys??=await caches.keys();
   const legacy=NAKSULegacyCache(base,id),canonical=NAKSUModelCache(base,id);
@@ -28,7 +29,7 @@ globalThis.NAKSUModelVault=(()=>{
  async function parse(cache,key){const r=await cache.match(key);if(!r)return {exists:false,value:null};try{return {exists:true,value:await r.json()}}catch{return {exists:true,value:null}}}
  async function journal(cache,base,id){const r=await parse(cache,C().journalKey(base,id));return {...r,valid:C().validJournal(id,r.value)}}
  function urlPath(id,raw){const spec=NAKSUModels[id],prefix='https://huggingface.co/'+spec.repo+'/resolve/'+spec.revision+'/';if(typeof raw!=='string'||!raw.startsWith(prefix))return null;const path=raw.slice(prefix.length);return C().allowedPath(id,path)?path:null}
- const required=id=>['config.json','tokenizer.json','tokenizer_config.json',...C().graphs(id).map(g=>'onnx/'+g+'.onnx')];
+ const required=id=>C().requiredPaths(id);
  const visionFiles=['preprocessor_config.json','processor_config.json','image_processor_config.json'];
  function completeInventory(id,paths){return required(id).every(p=>paths.includes(p))&&(!NAKSUModels[id].vision||visionFiles.some(p=>paths.includes(p)))}
  async function inventory(cache,id){
@@ -55,12 +56,12 @@ globalThis.NAKSUModelVault=(()=>{
   const cache=await caches.open(key),j=await journal(cache,base,id);result.journal=j.valid?j.value:null;
   if(j.exists&&!j.valid)return {...result,status:'repair',reason:'Manifest incompatible or damaged'};
   const missing=j.valid?await C().missing(cache,j.value):null;
-  if(missing?.length)return {...result,status:'repair',missing:missing.length,reason:'Some model files are missing'};
+  if(missing?.length)return {...result,status:'repair',missing:missing.length,reason:'Some model files are missing',missingPaths:missing.map(f=>f.path)};
   const marker=await parse(cache,markerKey(base,id));
   if(marker.value?.schema===2&&marker.value.artifact===artifact&&marker.value.runtime===NAKSURuntimeVersion&&await checkInventory(cache,id,marker.value.files))return {...result,status:'ready',verifiedAt:marker.value.verifiedAt};
   // Preserve v0.6 readiness only with the exact reviewed artifact and runtime,
   // a valid complete manifest and a correctly parsed old worker marker.
-  if(legacy&&NAKSURuntimeVersion==='4.3.2'&&j.valid&&!marker.exists){
+  if(legacy&&!policy(id)&&NAKSURuntimeVersion==='4.3.2'&&j.valid&&!marker.exists){
    const old=await parse(cache,NAKSUModelMarker(base,'4.3.2'));
    if(old.value?.model===id&&old.value.revision===NAKSUModels[id].revision&&typeof old.value.installedAt==='string'){
     try{const v=opts.migrate===false?{verifiedAt:old.value.installedAt}:await markVerified(cache,base,id,{legacy:true});return {...result,status:'ready',verifiedAt:v.verifiedAt}}catch{}
@@ -69,7 +70,8 @@ globalThis.NAKSUModelVault=(()=>{
   // A no-journal legacy package is not blindly trusted. Verify it locally first.
   const files=await inventory(cache,id);
   if(completeInventory(id,files.map(f=>f.path)))return {...result,status:'verify',reason:'Cached files available; verify with the current runtime'};
-  return {...result,status:files.length||marker.exists?'repair':'missing',reason:'Required model files missing'};
+  const paths=files.map(f=>f.path),missingPaths=required(id).filter(p=>!paths.includes(p));
+  return {...result,status:files.length||marker.exists?'repair':'missing',reason:'Required model files missing',missingPaths};
  }
  // Derived metadata only; an unavailable IDB or interrupted transaction cannot hide weights.
  let dbPromise;

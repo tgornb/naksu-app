@@ -111,7 +111,10 @@ const localAI=(()=>{
  async function download(id,mode='background'){if(!models[id])throw Error('Unknown model');if(ready(id)||vault[id]?.status==='verify')return {mode:'cached'};return NAKSUDownloads.start(id,mode)}
  async function prepare(id,{signal}={}){if(NAKSUDownloads.isActive(id))throw Error('Wait for download to finish.');return request('prepare',id,{signal})}
  // Explicit in-app repair for files which the runtime requires but a verified tree did not expose.
- async function repair(id){if(!navigator.onLine||NAKSUDownloads.isActive(id))throw Error('Connect to Wi-Fi and pause this download.');return request('download',id)}
+ async function repair(id){
+  if(!navigator.onLine||NAKSUDownloads.isActive(id)||job||routeJob)throw Error('Connect to Wi-Fi and wait for active AI/download tasks.');
+  return NAKSUDownloads.start(id,'foreground',{repair:true});
+ }
  async function remove(id){if(!models[id])return;if(job||routeJob)throw Error('Cancel the active AI task first.');await NAKSUDownloads.remove(id);if(active===id)unload();for(const key of new Set([NAKSUModelCache(base,id),NAKSULegacyCache(base,id)].filter(Boolean)))await caches.delete(key);installed.delete(id);delete verification[id];try{localStorage.setItem(verifyKey,JSON.stringify(verification))}catch{}await NAKSUModelVault.forget(base,id);await refresh();await NAKSUDownloads.refresh();emit()}
  async function reset(){await NAKSUDownloads.beforeReset();cancel();if(typeof caches!=='undefined'){const prefix='naksu-model:'+encodeURIComponent(base)+':';await Promise.all((await caches.keys()).filter(k=>k.startsWith(prefix)).map(k=>caches.delete(k)))}installed.clear();verification={};try{localStorage.removeItem(verifyKey)}catch{}previous={};prefs={...defaults};penalties={};lastRoute=null;await NAKSUModelVault.forget(base);save();await refresh();await NAKSUDownloads.refresh()}
  // A route owns the scheduler across both attempts. Technical timeout is retryable;

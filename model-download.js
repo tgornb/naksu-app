@@ -46,7 +46,7 @@ const NAKSUDownloads=(()=>{
   refreshTask=(async()=>{do{refreshAgain=false;await scan()}while(refreshAgain)})().finally(()=>{refreshTask=null});return refreshTask
  }
  // Enqueue immediately after metadata is loaded. Multiple model selections are allowed.
- async function start(id,mode='background'){
+ async function start(id,mode='background',{repair=false}={}){
   if(!C.validId(id)||!['background','foreground'].includes(mode))throw Error('Unknown model or download mode.');
   if(!navigator.onLine)throw Error('Connect to Wi-Fi to start or resume.');
   if(starting)throw Error('Adding a model to queue. Try again shortly.');starting=true;emit();
@@ -55,10 +55,24 @@ const NAKSUDownloads=(()=>{
    const cache=await cacheFor(id);
    let j=await C.read(cache,base,id);
    if(j&&(j.status==='queued'||['background','foreground','saving'].includes(j.status)&&activeStatus(states[id])))return {mode:'queued'};
-   if(!j){
+   if(!j||repair){
     const spec=NAKSUModels[id],response=await fetch('https://huggingface.co/api/models/'+spec.repo+'/tree/'+spec.revision+'?recursive=true&expand=false',{credentials:'omit',cache:'no-store'});
     if(!response.ok)throw Error('Model manifest unavailable (HTTP '+response.status+').');
     j={...C.manifest(id,await response.json()),status:'paused'};
+   }
+   if(repair){
+    // Recover missing entries from the exact same pinned artifact's alternate
+    // legacy/canonical cache; also re-tag existing untracked bytes by validating
+    // their actual streamed length. No model data is deleted or sent elsewhere.
+    const keys=await caches.keys(),selected=await NAKSUModelVault.getKey(base,id,keys);
+    const alternatives=[NAKSUModelCache(base,id),NAKSULegacyCache(base,id)].filter(k=>k&&k!==selected&&keys.includes(k));
+    for(const f of await C.missing(cache,j)){
+     for(const candidate of [cache,...await Promise.all(alternatives.map(k=>caches.open(k)))]){
+      const hit=await candidate.match(f.url);
+      if(!hit?.ok)continue;
+      try{await C.saveFile(cache,f,hit);break}catch(e){/* Preserve existing bytes; only missing entries are fetched. */}
+     }
+    }
    }
    const remaining=await C.missing(cache,j);
    if(!remaining.length){await C.write(cache,base,{...j,status:'files_ready',error:''});return {mode:'cached'}}

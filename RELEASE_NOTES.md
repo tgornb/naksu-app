@@ -1,5 +1,11 @@
 # NAKSU Release Notes
 
+## v0.9.4 — 2026-12-21
+
+- Fix on-device report: missing LFM vision decoder external data and degenerate LFM text output. Require a primary external weight file per pinned graph, based on the exact upstream trees and config. Normalize virtual local paths and canonical pinned URLs consistently in the runtime cache and fetch. In-place repair refreshes the exact pinned manifest, validates existing untracked file lengths and can recover bytes from the matching legacy/canonical cache; download only missing/unverifiable files. No automatic downloads.
+- Use the pinned WebGPU execution provider explicit FP32 MatMul accumulation for LFM text/vision; disable graph capture and ConstantFolding to reduce unnecessary memory pressure. Reverify both LFM models with the new inference profile marker (no model artifact/cache identity changes). This is a compatibility mitigation, not proof of correctness on a physical GPU; Qwen local dual-purpose fallback remains available.
+- Model diagnostics expose package state/missing paths; repair-required packages fail readiness, rather than reporting a generic skip. Verify & activate after repair. Actual pinned upstream config/tokenizer/processor and runtime cache integration tested; full real-weight GPU inference requires target device.
+
 ## v0.9.3 — 2026-12-21
 
 - Model verification: use model-card-style short sampling settings with a larger 128-token allowance; decode generated assistant output only. Verify on independent synthetic text or color fixtures, retry an empty/wrong answer once, retain activation gate on failure. Separate model load, inference and cache commit; persistent per-model diagnostic output is synthetic only. Technical failures, cancellation and timeout are reported.

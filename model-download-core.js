@@ -4,6 +4,9 @@ globalThis.NAKSUDownloadCore=(()=>{
  const rootFiles=new Set(['config.json','generation_config.json','tokenizer.json','tokenizer_config.json','special_tokens_map.json','added_tokens.json','processor_config.json','preprocessor_config.json','image_processor_config.json','video_preprocessor_config.json','chat_template.json','chat_template.jinja','vocab.json','vocab.txt','merges.txt','tokenizer.model','spiece.model','sentencepiece.bpe.model']);
  const validId=id=>Object.hasOwn(NAKSUModels,id);
  const graphs=id=>{let dtype=NAKSUModels[id].dtype;return typeof dtype==='string'?['model_'+dtype]:Object.entries(dtype).map(([graph,precision])=>graph+'_'+precision)};
+ // Each reviewed pinned graph has a separate external-weight file (verified against
+ // the exact Hugging Face revisions). A graph alone is never a complete package.
+ const requiredPaths=id=>['config.json','tokenizer.json','tokenizer_config.json',...graphs(id).flatMap(g=>['onnx/'+g+'.onnx','onnx/'+g+'.onnx_data'])];
  const allowedPath=(id,path)=>validId(id)&&typeof path==='string'&&(rootFiles.has(path)||graphs(id).some(g=>path==='onnx/'+g+'.onnx'||new RegExp('^onnx/'+g+'\\.onnx_data(?:_[0-9]+)?$').test(path)));
  const url=(id,path)=>{if(!allowedPath(id,path))throw Error('Unapproved model file');const s=NAKSUModels[id];return 'https://huggingface.co/'+s.repo+'/resolve/'+s.revision+'/'+path};
  const journalKey=(base,id)=>new URL('local-models.js?download='+id+'&revision='+NAKSUModels[id].revision,base).href;
@@ -15,7 +18,7 @@ globalThis.NAKSUDownloadCore=(()=>{
   const files=tree.filter(x=>x?.type==='file'&&allowedPath(id,x.path)).map(x=>({path:x.path,size:x.size,url:url(id,x.path)}));
   const paths=new Set(files.map(f=>f.path));
   if(files.length>100||paths.size!==files.length||files.some(f=>!Number.isSafeInteger(f.size)||f.size<=0||f.size>3e9))throw Error('Model file manifest invalid.');
-  for(const p of ['config.json','tokenizer.json','tokenizer_config.json',...graphs(id).map(g=>'onnx/'+g+'.onnx')])if(!paths.has(p))throw Error('Missing required model file: '+p);
+  for(const p of requiredPaths(id))if(!paths.has(p))throw Error('Missing required model file: '+p);
   if(NAKSUModels[id].vision&&!['preprocessor_config.json','processor_config.json','image_processor_config.json'].some(p=>paths.has(p)))throw Error('Missing vision processor configuration.');
   const total=files.reduce((a,f)=>a+f.size,0);if(total<100000000||total>8e9)throw Error('Unexpected model package size.');
   return {id,revision:NAKSUModels[id].revision,files,total};
@@ -78,5 +81,5 @@ globalThis.NAKSUDownloadCore=(()=>{
   for(let i=0;i<Object.keys(NAKSUModels).length;i++){const result=await dispatchBackground(base,reg);if(!result||result.mode==='background')return result}
   return null;
  }
- return Object.freeze({validId,graphs,allowedPath,url,manifest,validJournal,journalKey,fetchId,idFromFetch,read,write,missing,saveFile,journals,queued,lock,activeBackground,reserve,dispatchBackground,advanceBackground});
+ return Object.freeze({validId,graphs,requiredPaths,allowedPath,url,manifest,validJournal,journalKey,fetchId,idFromFetch,read,write,missing,saveFile,journals,queued,lock,activeBackground,reserve,dispatchBackground,advanceBackground});
 })();

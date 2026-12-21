@@ -3,7 +3,7 @@
 globalThis.NAKSUModels = Object.freeze({
  'lfm-vision': Object.freeze({id:'lfm-vision',name:'LFM3-VL 2B',repo:'onnx-community/LFM3-VL-2B-ONNX',revision:'d40cacd75af603679f80574054ab763d3ebd8f3b',vision:true,text:false,kind:'Vision',license:'LFM Open License 1.0',size:'~2 GB',reserve:2500000000,dtype:Object.freeze({vision_encoder:'fp16',embed_tokens:'fp16',decoder_model_merged:'q4f16'})}),
  'lfm-text': Object.freeze({id:'lfm-text',name:'LFM3 1.7B',repo:'onnx-community/LFM3-1.7B-ONNX',revision:'65693412fd6c53fe9bddcebf5e0a99fa08f2a870',vision:false,text:true,kind:'Text',license:'LFM Open License 1.0',size:'~1–2 GB',reserve:1800000000,dtype:'q4f16'}),
- 'qwen-lite': Object.freeze({id:'qwen-lite',name:'Qwen3.5 0.8B',repo:'onnx-community/Qwen3.5-0.8B-ONNX',revision:'8fe9dbe3fb39fe902e18df9be84b6a0ac77ae0f6',vision:true,text:true,kind:'Lite · Text + Vision',license:'Apache 2.0',size:'~1–2 GB',reserve:1600000000,dtype:Object.freeze({embed_tokens:'q4',vision_encoder:'fp16',decoder_model_merged:'q4'})})
+ 'qwen-lite': Object.freeze({id:'qwen-lite',name:'Qwen3.5 0.8B',repo:'onnx-community/Qwen3.5-0.8B-ONNX',revision:'8fe9dbe3fb39fe902e18df9be84b6a0ac77ae0f6',vision:true,text:true,kind:'Lite · Text + Vision',license:'Apache 2.0',size:'~0.87 GB',reserve:1600000000,dtype:Object.freeze({embed_tokens:'q4',vision_encoder:'fp16',decoder_model_merged:'q4'})})
 });
 globalThis.NAKSURuntimeVersion='4.3.2';
 

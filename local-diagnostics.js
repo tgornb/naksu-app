@@ -48,7 +48,8 @@ const NAKSUDiagnostics=(()=>{
     if(gpu!=='ready'){report.cases.push({type:'readiness',status:'SKIP',detail:'WebGPU adapter / shader-f16 unavailable'});continue}
     if(!localAI.ready(id)){
      if(localAI.vault[id]?.status!=='verify'||NAKSUDownloads.isActive(id)){
-      report.cases.push({type:'readiness',status:'SKIP',detail:NAKSUDownloads.isActive(id)?'Download still active':localAI.vault[id]?.status==='repair'?'Cached package needs repair':'Model files not available'});continue;
+      const vault=localAI.vault[id],needsRepair=vault?.status==='repair'&&!NAKSUDownloads.isActive(id);
+      report.cases.push({type:'readiness',status:needsRepair?'FAIL':'SKIP',detail:needsRepair?('Cached package needs repair: '+(vault.missingPaths?.join(', ')||vault.reason||'missing files')).slice(0,300):NAKSUDownloads.isActive(id)?'Download still active':'Model files not available'});continue;
      }
      stage=spec.name+' · verify';refresh();
      const start=performance.now();
@@ -101,6 +102,6 @@ const NAKSUDiagnostics=(()=>{
   }finally{try{localStorage.setItem(key,JSON.stringify(reports))}catch{}running=false;controller=null;stage='';localAI.release();await checkRuntime().catch(()=>{});refresh()}
  }
  function cancel(){controller?.abort();if(controller)localAI.cancel()}
- function reportText(){return JSON.stringify({app:NAKSU_RELEASE.version,runtime:NAKSURuntimeVersion,runtimeStatus,runtimeSmoke,routing:localAI.prefs.routing,deviceProfile:localAI.deviceProfile(),lastRoute:localAI.lastRoute,verification:localAI.verification,reports},null,2)}
+ function reportText(){return JSON.stringify({app:NAKSU_RELEASE.version,runtime:NAKSURuntimeVersion,runtimeStatus,runtimeSmoke,routing:localAI.prefs.routing,deviceProfile:localAI.deviceProfile(),lastRoute:localAI.lastRoute,verification:localAI.verification,packages:Object.fromEntries(Object.entries(localAI.vault).map(([id,v])=>[id,{status:v.status,reason:v.reason,missingPaths:v.missingPaths||[],legacy:v.legacy}])),reports},null,2)}
  return {checkRuntime,prepareRuntime,smoke,run,cancel,reportText,get runtimeSmoke(){return runtimeSmoke},get running(){return running},get stage(){return stage},get runtimeStatus(){return runtimeStatus},get reports(){return reports}};
 })();
