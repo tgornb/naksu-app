@@ -1,8 +1,9 @@
 // Runs in a dedicated module worker. No inference requests go to remote APIs.
-import './local-models.js?v=0.8.1';
-import './model-download-core.js?v=0.8.1';
-import './model-vault.js?v=0.8.1';
-import './runtime-assets.js?v=0.8.1';
+import './local-models.js?v=0.9.0';
+import './model-download-core.js?v=0.9.0';
+import './model-vault.js?v=0.9.0';
+import './runtime-assets.js?v=0.9.0';
+import './chat-context.js?v=0.9.0';
 const base=new URL('./',self.location.href).href;
 let runtime, active=null, processor=null, model=null, generator=null, busy=false;
 const emit=(type,id,extra={})=>self.postMessage({type,id,...extra});
@@ -37,6 +38,20 @@ async function load(spec,allowDownload,id,verify=false){
  active=spec.id;
 }
 async function generate(spec,prompt,image,maxTokens){
+ let contextBudget=null;
+ if(typeof NAKSUChatContext!=='undefined'&&NAKSUChatContext.isChat(prompt)){
+  const tokenizer=generator?.tokenizer||processor?.tokenizer;
+  if(!tokenizer||typeof tokenizer.encode!=='function')throw Error('Tokenizer unavailable for context accounting.');
+  // Account for the actual chat template as well as reserved completion tokens.
+  const count=t=>{
+   const turns=generator?[{role:'system',content:'You are a concise structured-data extraction service. Follow the requested output format.'},{role:'user',content:t}]:[{role:'user',content:image?[{type:'image'},{type:'text',text:t}]:[{type:'text',text:t}]}];
+   const template=generator?tokenizer:processor;
+   const rendered=typeof template.apply_chat_template==='function'?template.apply_chat_template(turns,{tokenize:false,add_generation_prompt:true,enable_thinking:false}):t;
+   return tokenizer.encode(typeof rendered==='string'?rendered:t).length+64+(image?768:0);
+  };
+  const fit=NAKSUChatContext.fit(prompt,count,Math.min(1200,Math.max(8,maxTokens||128)));
+  prompt=fit.prompt;contextBudget=fit.budget;
+ }
  const settings={max_new_tokens:Math.min(1200,Math.max(8,maxTokens||128)),do_sample:false,repetition_penalty:1.05};
  if(generator){
   const result=await generator([{role:'system',content:'You are a concise structured-data extraction service. Follow the requested output format.'},{role:'user',content:prompt}],{...settings,tokenizer_encode_kwargs:{enable_thinking:false}});
@@ -57,6 +72,7 @@ async function generate(spec,prompt,image,maxTokens){
   inputs=await processor(text,img??undefined);
  }
  try{
+  if(contextBudget&&inputs.input_ids.dims.at(-1)+settings.max_new_tokens>contextBudget)throw Error('Image exceeds current context budget. Select a larger budget or smaller image.');
   const output=await model.generate({...inputs,...settings});
   try{return processor.batch_decode(output.slice(null,[inputs.input_ids.dims.at(-1),null]),{skip_special_tokens:true})[0]}
   finally{output.dispose?.()}

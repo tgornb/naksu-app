@@ -1,5 +1,15 @@
 # NAKSU Release Notes
 
+## v0.9.0 — 2026-12-21
+
+### Multimodal Chat and Conversation Memory
+- Route normal chat through the local text model and attached images through the vision model, with Qwen local fallback. Bilingual conversational acknowledgement/clarification, bounded conversation context and deterministic safety/health guidance. Structured nutrition and workout extraction continue to require review; image-only workout duration requires explicit evidence confirmation.
+- IndexedDB v2 isolates chat message metadata, image Blobs, conversations and user-confirmed memory from athlete logs. Seven-day rolling expiry on launch, foreground, send and periodic cleanup; expired/unverifiable legacy chat is not migrated. Confirmed preferences persist until deleted, athlete logs and model weights unchanged. New backups exclude chat and restores do not reintroduce old chat.
+- Bounded 30-message pages, older/newer navigation, conversation selector, context budget, memory editing, model progress and Stop. Image Blob URLs replace persistent Base64 in athlete state. Extractive older-message digest expires alongside its source; no background AI summaries or automatic sensitive memory promotion.
+- Local context budget uses selected tokenizer, reserved generation and processed vision input check. Explicit cloud opt-in continues to send only current message/photo, not history or athlete memory.
+- Validation: syntax/release consistency and regression suites, mocked IndexedDB v1→v2 migration, TTL, image Blobs, session isolation and mocked Worker inference integration. Optional real-browser integration test supplied; browser executable unavailable in build workspace. Actual model generation, quality, speed, GPU memory, thermal and offline physical-device acceptance remain required. Browser cleanup runs only when app code has execution time.
+- KB unchanged: 128 preparation-specific records, 46 editable templates and 11 explicitly referenced Thai example servings.
+
 ## v0.8.1 — 2026-12-20
 
 - Added an executable, cache-only runtime smoke test in a dedicated worker: import actual pinned Transformers.js and ONNX Runtime factory modules; compile cached WASM with WebAssembly. Works without WebGPU and does not load model weights. Runtime readiness and real model inference are separate results.
