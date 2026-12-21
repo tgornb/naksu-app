@@ -1,6 +1,6 @@
 'use strict';
 importScripts('local-models.js','model-download-core.js','model-vault.js');
-const VERSION = '0.9.0';
+const VERSION = '0.9.1';
 const SCOPE = new URL(self.registration.scope);
 const PREFIX = 'naksu:' + encodeURIComponent(SCOPE.href) + ':';
 const CACHE = PREFIX + 'v' + VERSION;

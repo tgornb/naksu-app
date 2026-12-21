@@ -1,5 +1,10 @@
 # NAKSU Release Notes
 
+## v0.9.1 — 2026-12-21
+
+- Storage-upgrade resilience: wait for old tabs to release the versioned IndexedDB connection instead of immediately giving up. Close any obsolete connection returned after timeout and report initialization failures without logging personal data.
+- Preserve the original vault and chat/cache schema; no new model downloads. Regression tests rerun.
+
 ## v0.9.0 — 2026-12-21
 
 ### Multimodal Chat and Conversation Memory
