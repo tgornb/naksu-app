@@ -24,7 +24,7 @@ const ChatMemory=(()=>{
  async function load(d,vault){
   const old=Array.isArray(vault.messages)?vault.messages:[];let existing;try{existing=await read(d,'chat_messages')}catch(e){throw Error('Read chat messages: '+e.message)}
   const ss=await read(d,'chat_sessions'),mem=await read(d,'chat_memory');
-  sessions=ss.filter(x=>x.id!=='__settings');memory=mem.filter(x=>typeof x.text==='string').slice(0,32);budget=ss.find(x=>x.id==='__settings')?.budget||(typeof localAI!=='undefined'&&localAI.deviceProfile().tier==='lite'?2048:4096);
+  sessions=ss.filter(x=>x.id!=='__settings');memory=mem.filter(x=>typeof x.text==='string').slice(0,32);budget=ss.find(x=>x.id==='__settings')?.budget||(typeof localAI!=='undefined'&&typeof localAI.deviceProfile==='function'&&localAI.deviceProfile().tier==='lite'?2048:4096);
   const now=Date.now(),all=new Map(existing.filter(m=>C.valid(m,now)).map(m=>[m.id,m]));
   const migrated=[];
   for(const m of C.trim(old,now))if(!all.has(m.id)){const row=clean(m),b=blob(m.image);if(b)row.attachment=true;migrated.push({row,b});all.set(row.id,row)}

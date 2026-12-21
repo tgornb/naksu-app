@@ -1,5 +1,10 @@
 # NAKSU Release Notes
 
+## v0.9.2 — 2026-12-21
+
+- Synchronize the complete tested Local AI routing/validation bundle with production: local-ai, local-manager, strict-extraction, photo-log and local-diagnostics. The earlier deployed bundle lacked deviceProfile/inferRouted; startup now reports inconsistent AI assets, and memory defaults do not require the device-profile helper.
+- Device E2E now includes synthetic text chat context and image chat recognition in addition to strict food/workout extraction. No model revisions, runtime-pack identities or athlete-data migrations changed. All static text assets are compared against the tested source before publishing.
+
 ## v0.9.1 — 2026-12-21
 
 - Storage-upgrade resilience: wait for old tabs to release the versioned IndexedDB connection instead of immediately giving up. Close any obsolete connection returned after timeout and report initialization failures without logging personal data.

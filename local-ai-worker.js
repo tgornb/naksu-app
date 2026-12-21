@@ -1,9 +1,9 @@
 // Runs in a dedicated module worker. No inference requests go to remote APIs.
-import './local-models.js?v=0.9.1';
-import './model-download-core.js?v=0.9.1';
-import './model-vault.js?v=0.9.1';
-import './runtime-assets.js?v=0.9.1';
-import './chat-context.js?v=0.9.1';
+import './local-models.js?v=0.9.2';
+import './model-download-core.js?v=0.9.2';
+import './model-vault.js?v=0.9.2';
+import './runtime-assets.js?v=0.9.2';
+import './chat-context.js?v=0.9.2';
 const base=new URL('./',self.location.href).href;
 let runtime, active=null, processor=null, model=null, generator=null, busy=false;
 const emit=(type,id,extra={})=>self.postMessage({type,id,...extra});

@@ -2,26 +2,40 @@
 let modelNotice='',testResults={},storageInfo='';
 function localStatus(){
  if(cloudEnabled)return tx('Gemini · online opt-in','Gemini · ออนไลน์ (ยินยอม)');
- return localAI.prefs.mode==='local'?tx('On-device AI + Rules','AI ในเครื่อง + Rules'):tx('Rules Engine · Offline','Rules Engine · ออฟไลน์')
+ return localAI.prefs.mode==='local'?(localAI.prefs.routing==='auto'?tx('Auto Local AI + Rules','AI ในเครื่องอัตโนมัติ + Rules'):tx('On-device AI + Rules','AI ในเครื่อง + Rules')):tx('Rules Engine · Offline','Rules Engine · ออฟไลน์')
 }
 function localProvider(kind){
  if(cloudEnabled&&apiKey)return {mode:'cloud',name:'Gemini',ready:!!navigator.onLine};
  if(localAI.using(kind))return {mode:'local',name:localAI.models[localAI.select(kind)].name,ready:localAI.capability()};
  return {mode:'rules',name:'Rules Engine',ready:false};
 }
+function localRouteProgress(){
+ const r=localAI.routingJob;if(!r)return '';
+ const name=localAI.models[r.modelId]?.name||'Local AI',i=r.order.indexOf(r.modelId)+1;
+ return tx(i>1?'Trying fallback':'Processing locally',i>1?'กำลังลองโมเดลสำรอง':'กำลังประมวลผลในเครื่อง')+' · '+name+' ('+i+'/'+r.order.length+')';
+}
+function localRouteSummary(kind){
+ const ids=localAI.candidates(kind);return ids.length?ids.map(id=>localAI.models[id].name).join(' → '):tx('No verified compatible model','ยังไม่มีโมเดลที่ผ่านการตรวจสอบ');
+}
 function localModelManager(){
  const p=localAI.prefs,job=localAI.job,busy=!!job||NAKSUDiagnostics.running,supported=localAI.capability(),downloads=NAKSUDownloads.state,downloadBusy=NAKSUDownloads.isActive(),background=NAKSUDownloads.support(),queue=Object.values(downloads).filter(d=>d.status==='queued').sort((a,b)=>a.queuedAt-b.queuedAt||a.id.localeCompare(b.id));
  const control=(label,action,style='secondary',disabled=false)=>'<button class="btn '+style+'" type="button" data-action="local-'+action+'" '+(disabled?'disabled':'')+'>'+esc(label)+'</button>';
- const options=(kind)=>Object.values(localAI.models).filter(m=>m[kind]).map(m=>'<option value="'+m.id+'" '+(p[kind]===m.id?'selected':'')+'>'+esc(m.name)+(localAI.ready(m.id)?' ✓':'')+'</option>').join('');
+ const options=(kind)=>Object.values(localAI.models).filter(m=>m[kind]).map(m=>'<option value="'+m.id+'" '+((p.routing==='auto'?localAI.select(kind):p[kind])===m.id?'selected':'')+'>'+esc(m.name)+(localAI.ready(m.id)?' ✓':'')+'</option>').join('');
  const percent=job&&Object.values(job.files).length?Math.min(100,Math.round(Object.values(job.files).reduce((a,x)=>a+x.loaded,0)/Object.values(job.files).reduce((a,x)=>a+x.total,0)*100)):null;
  let mode=cloudEnabled?'cloud':p.mode;
  return head(tx('Model Manager','จัดการโมเดล AI'),tx('On-device runtime · WebGPU · ONNX','รันโมเดลบนอุปกรณ์ · WebGPU · ONNX'),control(tx('Check device','ตรวจสอบเครื่อง'),'refresh','secondary'))+
  '<section class="card runtime-overview"><div class="card-head"><div><h2>'+tx('AI execution mode','โหมดประมวลผล AI')+'</h2><p class="muted small">'+tx('Only one model stays in memory; training, totals and safety checks use deterministic rules.','โหลดโมเดลในหน่วยความจำทีละตัว ส่วนแผนฝึก ยอดรวม และการตรวจสอบใช้กฎที่กำหนดไว้')+'</p></div><span class="pill '+(supported?'local-pill':'')+'">'+(localAI.deviceState==='ready'?'WebGPU + f16 ready':localAI.deviceState==='unsupported'?'GPU incompatible':supported?'GPU not checked':'WebGPU unavailable')+'</span></div>'+
  '<div class="runtime-mode">'+control(tx('Rules only','กฎเท่านั้น'),'mode:rules',mode==='rules'?'':'secondary',busy)+control(tx('Local AI','AI ในเครื่อง'),'mode:local',mode==='local'?'':'secondary',busy)+btn('Gemini','cloud-settings',mode==='cloud'?'':'secondary')+'</div>'+
- '<div class="runtime-presets"><div><b>Balanced · Galaxy S24 Ultra</b><p class="small muted">LFM3-VL 2B + LFM3 1.7B</p>'+control(tx('Select balanced','เลือก Balanced'),'preset:balanced','secondary tiny',busy)+'</div><div><b>Lite · Galaxy Tab S9</b><p class="small muted">Qwen3.5 0.8B · text & vision</p>'+control(tx('Select lite','เลือก Lite'),'preset:lite','secondary tiny',busy)+'</div></div>'+
- '<div class="form-grid"><div class="field"><label for="local-vision">Vision · food / workout photo</label><select id="local-vision" '+(busy?'disabled':'')+'>'+options('vision')+'</select></div><div class="field"><label for="local-text">Text · extraction & routing</label><select id="local-text" '+(busy?'disabled':'')+'>'+options('text')+'</select></div></div>'+
+ '<section class="card settings-section"><h2>'+tx('Local model selection','เลือกโมเดลในเครื่อง')+'</h2><div class="card-actions">'+control(tx('Auto · recommended','Auto · แนะนำ'),'routing:auto',p.routing==='auto'?'green':'secondary',busy)+control(tx('Manual preference','เลือกเอง'),'routing:manual',p.routing==='manual'?'green':'secondary',busy)+'</div>'+
+ '<p class="small muted">'+tx('Device profile (heuristic): ','โปรไฟล์เครื่อง (ประมาณการ): ')+esc(localAI.deviceProfile().tier==='balanced'?'Balanced':'Lite')+' · '+esc(localAI.deviceProfile().reason)+'</p>'+
+ '<p class="small muted">'+tx('Auto prioritizes verified models suitable for this device. If a model fails, only a compatible verified local model is tried. No automatic cloud calls or model downloads.','Auto เลือกโมเดลที่เหมาะกับเครื่องและ Verify แล้ว หากล้มเหลวจะลองเฉพาะโมเดลในเครื่องที่รองรับและ Verify แล้ว ไม่เรียก Cloud หรือดาวน์โหลดโมเดลอัตโนมัติ')+'</p>'+
+ '<div class="settings-row"><div><b>Vision</b><p>'+esc(localRouteSummary('vision'))+'</p></div></div><div class="settings-row"><div><b>Text</b><p>'+esc(localRouteSummary('text'))+'</p></div></div>'+
+ (localAI.routingJob?'<div class="note" role="status">'+esc(localRouteProgress())+'</div>':'')+
+ (localAI.lastRoute?'<div class="note '+(localAI.lastRoute.status==='success'?'good':'warn')+'"><b>'+tx('Last local route','การเลือกโมเดลล่าสุด')+' · '+esc(localAI.lastRoute.status)+'</b><p class="small">'+esc(localAI.lastRoute.attempts.map(a=>localAI.models[a.modelId].name+' ('+a.status+')').join(' → ')||'Cancelled')+'</p></div>':'')+'</section>'+
+ (p.routing==='manual'?'<div class="runtime-presets"><div><b>Balanced · Galaxy S24 Ultra</b><p class="small muted">LFM3-VL 2B + LFM3 1.7B</p>'+control(tx('Select balanced','เลือก Balanced'),'preset:balanced','secondary tiny',busy)+'</div><div><b>Lite · Galaxy Tab S9</b><p class="small muted">Qwen3.5 0.8B · text & vision</p>'+control(tx('Select lite','เลือก Lite'),'preset:lite','secondary tiny',busy)+'</div></div>'+
+ '<div class="form-grid"><div class="field"><label for="local-vision">Vision · food / workout photo</label><select id="local-vision" '+(busy?'disabled':'')+'>'+options('vision')+'</select></div><div class="field"><label for="local-text">Text · extraction & routing</label><select id="local-text" '+(busy?'disabled':'')+'>'+options('text')+'</select></div></div>':'')+
  '<div class="note '+(localAI.deviceState==='ready'?'good':'warn')+'">'+(localAI.deviceState==='ready'?tx('GPU adapter and shader-f16 supported. Actual model inference still requires an on-device test.','GPU รองรับ shader-f16 ต้องทดสอบโมเดลจริงบนเครื่องอีกครั้ง'):tx('GPU adapter not confirmed or incompatible. Check device before using Local AI. Manual logging remains available.','ยังไม่ยืนยัน GPU หรือเครื่องไม่รองรับ โปรดตรวจสอบอุปกรณ์ บันทึกเองได้เสมอ'))+'</div>'+
- '<section class="card settings-section"><h2>'+tx('Offline runtime & E2E test','Runtime ออฟไลน์และทดสอบจริง')+'</h2><p class="small muted">'+tx('Cache the pinned 27.5 MB runtime once. Then verify models, activate any app update, disconnect Wi-Fi/mobile data and run the E2E fixtures. Photo models use a real banana photo and workout screenshot; LFM3 1.7B is text-only. No personal logs are modified.','เก็บ Runtime 27.5 MB ครั้งเดียว ตรวจสอบโมเดล อัปเดตแอป ปิด Wi-Fi/มือถือ แล้วรันทดสอบ ใช้ภาพกล้วยจริงและภาพสรุปการฝึก ส่วน LFM3 1.7B รับเฉพาะข้อความ ไม่แก้ไขประวัติของคุณ')+'</p>'+
+ '<section class="card settings-section"><h2>'+tx('Offline runtime & E2E test','Runtime ออฟไลน์และทดสอบจริง')+'</h2><p class="small muted">'+tx('Cache the pinned 27.5 MB runtime once. Then verify models, activate any app update, disconnect Wi-Fi/mobile data and run the E2E fixtures. Photo models use a banana photo and workout screenshot; chat fixtures test synthetic multi-turn context and image understanding. LFM3 1.7B is text-only. No personal logs are modified.','เก็บ Runtime 27.5 MB ครั้งเดียว ตรวจสอบโมเดล อัปเดตแอป ปิด Wi-Fi/มือถือ แล้วรันทดสอบ ใช้ภาพกล้วยจริงและภาพสรุปการฝึก ส่วน LFM3 1.7B รับเฉพาะข้อความ ไม่แก้ไขประวัติของคุณ')+'</p>'+
  '<p class="small"><b>'+tx('Runtime cache: ','แคช Runtime: ')+(NAKSUDiagnostics.runtimeStatus?(NAKSUDiagnostics.runtimeStatus.ready?'READY':'MISSING')+' · '+NAKSUDiagnostics.runtimeStatus.count+'/'+NAKSUDiagnostics.runtimeStatus.total:'Not checked')+'</b> · '+(navigator.onLine?'ONLINE':'OFFLINE')+' · v'+NAKSU_RELEASE.version+'</p>'+
  '<div class="card-actions">'+control(tx('Prepare offline runtime','เตรียม Runtime ออฟไลน์'),'runtime-prepare','secondary tiny',busy)+control(tx('Runtime smoke test','ทดสอบโหลด Runtime'),'runtime-smoke','secondary tiny',busy||!NAKSUDiagnostics.runtimeStatus?.ready)+control(tx('Run all E2E tests','ทดสอบ E2E ทุกโมเดล'),'e2e:all','green',busy)+control(tx('Copy report','คัดลอกผลทดสอบ'),'e2e-copy','secondary tiny',busy)+(NAKSUDiagnostics.running?control(tx('Cancel test','ยกเลิกทดสอบ'),'e2e-cancel','secondary tiny'):'')+'</div>'+
  (NAKSUDiagnostics.runtimeSmoke?'<div class="note '+(NAKSUDiagnostics.runtimeSmoke.status==='PASS'?'good':'warn')+'">Runtime smoke · '+esc(NAKSUDiagnostics.runtimeSmoke.status)+' · '+esc(NAKSUDiagnostics.runtimeSmoke.detail||'Cached modules loaded & WASM compiled')+'</div>':'')+
@@ -61,6 +75,7 @@ async function localManagerAction(action,arg){
   if(action==='e2e-cancel'){NAKSUDiagnostics.cancel();return}
   if(action==='e2e-copy'){await navigator.clipboard.writeText(NAKSUDiagnostics.reportText());toast('E2E report copied');return}
   if(action==='mode'){localSetMode(arg);return}
+  if(action==='routing'){if(localAI.setRouting(arg)){localSetMode('local');modelNotice=arg==='auto'?tx('Automatic local routing enabled.','เปิดเลือกโมเดลในเครื่องอัตโนมัติ'):tx('Manual priority enabled; local fallback stays active.','เปิดเลือกโมเดลหลักเอง โดยยังใช้โมเดลสำรองในเครื่อง');render()}return}
   if(action==='preset'){cloudEnabled=false;apiKey='';const switched=localAI.preset(arg);modelNotice=switched?tx('Preset selected. Verify missing models first.','เลือกโหมดแล้ว ตรวจสอบโมเดลที่ยังไม่พร้อม'):tx('Existing verified selection retained. Verify the candidate before switching.','เก็บโมเดลเดิมที่ใช้งานได้ไว้ ตรวจสอบโมเดลใหม่ก่อนเปลี่ยน');render();return}
   if(action==='refresh'){await localRefresh();return}
   if(action==='persist'){await localAI.retainStorage();render();return}

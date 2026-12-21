@@ -69,11 +69,28 @@ const NAKSUDiagnostics=(()=>{
      }catch(e){result.detail=String(e.message||e).slice(0,200);if(controller.signal.aborted)result.status='CANCELLED'}
      result.seconds=Math.round((performance.now()-start)/1000);report.cases.push(result);refresh();
     }
+    // Real chat schema/processor  acceptance on the selected model, with synthetic context only.
+    for(const type of [...(spec.text?['chat-text']:[]),...(spec.vision?['chat-vision']:[])]){
+     if(controller.signal.aborted)break;
+     const start=performance.now(),imageMode=type==='chat-vision',result={type,input:imageMode?'image':'text',status:'FAIL'};
+     stage=spec.name+' · '+type;refresh();
+     try{
+      const image=imageMode?await imageData():null;
+      const prompt=NAKSUChatContext.envelope({type:imageMode?'image':'conversation',input:imageMode?'Describe the visible object.':'What about it?',recent:imageMode?[]:[{role:'user',text:'I want help with workout planning.'},{role:'coach',text:'Let us talk about training.'}],language:'en',budget:imageMode?4096:2048});
+      const raw=parseLocalJSON(await localAI.inferModel(id,prompt,image,controller.signal,320));
+      if(!NAKSUChatContext.validReply(raw,imageMode?'image':'conversation')||SafetyEngine.classify(raw.reply||raw.description))throw Error('Chat response schema or safety validation failed');
+      if(imageMode&&(raw.kind!=='food'||!/banana/i.test(raw.description)))throw Error('Vision chat fixture did not identify the banana');
+      if(!imageMode&&raw.intent!=='training')throw Error('Text chat did not use previous synthetic turn');
+      await saveFixture(id,type,raw);if(offline&&navigator.onLine!==false)throw Error('Network returned during offline test');
+      result.status='PASS';result.detail=imageMode?'Image chat schema · banana identified':'Multi-turn context · training intent · safe acknowledgement';
+     }catch(e){result.detail=String(e.message||e).slice(0,200);if(controller.signal.aborted)result.status='CANCELLED'}
+     result.seconds=Math.round((performance.now()-start)/1000);report.cases.push(result);refresh();
+    }
     localAI.release();
    }
   }finally{try{localStorage.setItem(key,JSON.stringify(reports))}catch{}running=false;controller=null;stage='';localAI.release();await checkRuntime().catch(()=>{});refresh()}
  }
  function cancel(){controller?.abort();if(controller)localAI.cancel()}
- function reportText(){return JSON.stringify({app:NAKSU_RELEASE.version,runtime:NAKSURuntimeVersion,runtimeStatus,runtimeSmoke,reports},null,2)}
+ function reportText(){return JSON.stringify({app:NAKSU_RELEASE.version,runtime:NAKSURuntimeVersion,runtimeStatus,runtimeSmoke,routing:localAI.prefs.routing,deviceProfile:localAI.deviceProfile(),lastRoute:localAI.lastRoute,reports},null,2)}
  return {checkRuntime,prepareRuntime,smoke,run,cancel,reportText,get runtimeSmoke(){return runtimeSmoke},get running(){return running},get stage(){return stage},get runtimeStatus(){return runtimeStatus},get reports(){return reports}};
 })();

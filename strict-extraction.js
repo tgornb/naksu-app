@@ -71,5 +71,12 @@ const StrictExtraction=(()=>{
   }
   return {ready:true,record:{name:name(x.name),minutes,distanceKm:distance,loadKg:load,rpe:x.rpe,kcal:x.kcal,sets:x.sets,reps:x.reps,evidence:x.evidence,confidence:conf,source:'AI workout · transcribed, units normalized by rules',provider,estimated:false},reason:''};
  }
- return Object.freeze({prompt,normalize,intent});
+ // A valid uncertainty response is terminal, not a technical inference failure.
+ function accepts(raw,type,context='',opts={}){
+  if(type==='intent')return keys(raw,['schemaVersion','category','intent'])&&raw.schemaVersion===1&&raw.category==='intent'&&intents.includes(raw.intent);
+  if(!['food','workout'].includes(type)||!keys(raw,['schemaVersion','category','status','confidence',type])||raw.schemaVersion!==1||raw.category!==type||!statuses.includes(raw.status)||!confidences.includes(raw.confidence))return false;
+  if(raw.status==='needs_context'||raw.confidence==='low')return raw[type]===null||obj(raw[type]);
+  const result=normalize(raw,type,context,'AI',opts);return !!(result.ready||result.dishId);
+ }
+ return Object.freeze({prompt,normalize,intent,accepts});
 })();
